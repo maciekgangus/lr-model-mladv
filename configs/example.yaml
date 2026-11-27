@@ -1,0 +1,16 @@
+# Przykładowa konfiguracja eksperymentu (będzie używana przez lr_model.train)
+seed: 42
+
+data:
+  manifest: data/processed/manifest.jsonl
+  image_size: 384
+
+model:
+  name: baseline_cnn # baseline_cnn | paddle_backbone | mobilevit
+  num_classes: 30
+
+train:
+  epochs: 30
+  batch_size: 64
+  lr: 1.0e-3
+  loss: focal # ce | focal
