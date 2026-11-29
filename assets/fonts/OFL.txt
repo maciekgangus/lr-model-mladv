@@ -1,0 +1,36 @@
+FONT LICENSE NOTE — assets/fonts/
+==================================
+
+All font files in this directory are distributed under the
+SIL Open Font License, Version 1.1 (OFL 1.1).
+Full license text: https://openfontlicense.org/ (canonical: https://scripts.sil.org/OFL)
+
+The OFL 1.1 permits use, embedding and redistribution of the fonts — including
+rendering text with them into images (which is what our augmentation pipeline
+does) — as long as the font files themselves are not sold standalone and the
+Reserved Font Name conditions are respected.
+
+Fonts included (all from the google/fonts repository, branch `main`, downloaded
+2026-11-28 via https://raw.githubusercontent.com/google/fonts/main/ofl/<dir>/<file>;
+per-family OFL.txt: https://github.com/google/fonts/tree/main/ofl/<dir>/OFL.txt):
+
+| File                          | Family           | Author / project              | Notes |
+|-------------------------------|------------------|-------------------------------|-------|
+| Caveat-wght.ttf               | Caveat           | Impallari Type                | variable wght 400-700; latin, latin-ext, cyrillic, greek, vietnamese |
+| MarckScript-Regular.ttf       | Marck Script     | Denis Masharov / Cyreal       | latin, cyrillic |
+| Amiri-Regular.ttf             | Amiri            | The Amiri Project Authors     | arabic (naskh), latin |
+| ArefRuqaa-Regular.ttf         | Aref Ruqaa       | Abdullah Aref                 | arabic ruqaa (handwritten style), latin |
+| Kalam-Regular.ttf             | Kalam            | Indian Type Foundry           | latin, devanagari |
+| Charmonman-Regular.ttf        | Charmonman       | Cadson Demak                  | thai, latin |
+| NotoSansHebrew-wdth-wght.ttf  | Noto Sans Hebrew | Google Noto Fonts project     | hebrew, latin; variable wdth+wght |
+| MaShanZheng-Regular.ttf       | Ma Shan Zheng    | ZhongQi Electronic            | han (brush handwriting); SUBSETTED to latin + CJK punct/kana + 2400 most frequent hanzi from our zh/ja Tatoeba corpora (fonttools, --no-hinting) — full file is 5.9 MB |
+| KleeOne-Regular.ttf           | Klee One         | Fontworks Inc.                | japanese (pencil handwriting); SUBSETTED to latin + kana + most frequent kanji from our ja corpus (full file is 8.7 MB) |
+| NanumBrushScript-Regular.ttf  | Nanum Brush Script | NAVER Corp.                 | hangul (brush handwriting); SUBSETTED to latin + all hangul syllables used in our ko Tatoeba corpus (full file is 3.6 MB) |
+| MaShanZheng note              | —                | —                             | Ma Shan Zheng subset uses 1900 most frequent hanzi (zh corpus), Klee One 550 kanji (ja corpus) |
+
+Script coverage per file is declared in fonts.json next to this note (used by
+lr_model.augment.render.FontPool).
+
+CJK fonts note: full-charset CJK fonts are 5-20 MB each; we vendor corpus-frequency-
+subsetted copies to stay under the ~5 MB asset budget. To extend coverage, re-run
+fonttools subset with a wider --unicodes list and/or drop bigger TTFs into data/fonts/ (gitignored, local).

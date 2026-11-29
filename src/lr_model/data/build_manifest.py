@@ -1,0 +1,182 @@
+"""Build ``data/processed/manifest.jsonl`` from per-source row files.
+
+The downloader (``scripts/download_p0.py``) writes manifest rows to
+``data/processed/rows/<source>.jsonl`` and normalized images to
+``data/processed/images/<source>/...``. This module merges, validates and
+deduplicates them into a single ``data/processed/manifest.jsonl``.
+
+Row schema::
+
+    {"id": str, "source": str, "language": str,          # ISO 639-1 of the 30 targets
+     "image": str,                                       # relative to data/processed
+     "text": str | null,                                 # optional transcription
+     "boxes": [[[x, y], ... 4 pts]] | null,              # optional word-level quads
+     "width": int, "height": int}
+
+Run via ``make data`` -> ``uv run python -m lr_model.data.build_manifest``.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+PROCESSED_DIR = REPO_ROOT / "data" / "processed"
+ROWS_DIR = PROCESSED_DIR / "rows"
+MANIFEST_PATH = PROCESSED_DIR / "manifest.jsonl"
+
+TARGET_LANGS = [
+    "en",
+    "pl",
+    "de",
+    "fr",
+    "es",
+    "it",
+    "pt",
+    "nl",
+    "cs",
+    "sk",
+    "hu",
+    "ro",
+    "tr",
+    "sv",
+    "da",
+    "fi",
+    "et",
+    "lt",
+    "ru",
+    "uk",
+    "bg",
+    "el",
+    "zh",
+    "ja",
+    "ko",
+    "hi",
+    "th",
+    "vi",
+    "ar",
+    "he",
+]
+TARGET_SET = set(TARGET_LANGS)
+
+REQUIRED_KEYS = {"id", "source", "language", "image", "width", "height"}
+
+
+def validate_row(row: dict, *, check_image: bool = True) -> list[str]:
+    """Return a list of schema violations for one manifest row (empty = OK)."""
+    errs: list[str] = []
+    missing = REQUIRED_KEYS - row.keys()
+    if missing:
+        errs.append(f"missing keys: {sorted(missing)}")
+        return errs
+    if not isinstance(row["id"], str) or not row["id"]:
+        errs.append("id must be a non-empty string")
+    if not isinstance(row["source"], str) or not row["source"]:
+        errs.append("source must be a non-empty string")
+    if row["language"] not in TARGET_SET:
+        errs.append(f"language {row['language']!r} not one of the 30 target languages")
+    if not isinstance(row["image"], str) or not row["image"].startswith("images/"):
+        errs.append("image must be a relative path starting with 'images/'")
+    elif check_image and not (PROCESSED_DIR / row["image"]).exists():
+        errs.append(f"image file missing: {row['image']}")
+    if "text" in row and row["text"] is not None and not isinstance(row["text"], str):
+        errs.append("text must be a string or null")
+    if "boxes" in row and row["boxes"] is not None:
+        boxes = row["boxes"]
+        if not isinstance(boxes, list) or not all(
+            isinstance(q, list)
+            and len(q) == 4
+            and all(isinstance(p, (list, tuple)) and len(p) == 2 for p in q)
+            for q in boxes
+        ):
+            errs.append("boxes must be a list of quads (4 points x [x, y])")
+    for dim in ("width", "height"):
+        v = row[dim]
+        if not isinstance(v, int) or isinstance(v, bool) or v <= 0:
+            errs.append(f"{dim} must be a positive int, got {v!r}")
+    return errs
+
+
+def iter_row_files() -> list[Path]:
+    if not ROWS_DIR.exists():
+        return []
+    return sorted(ROWS_DIR.glob("*.jsonl"))
+
+
+def build_manifest(*, check_images: bool = True, verbose: bool = True) -> dict:
+    """Merge rows/*.jsonl into manifest.jsonl. Returns summary stats."""
+    rows: list[dict] = []
+    seen: set[str] = set()
+    n_bad = 0
+    for path in iter_row_files():
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    n_bad += 1
+                    continue
+                if row.get("id") in seen:
+                    continue
+                seen.add(row["id"])
+                rows.append(row)
+    # fill missing width/height lazily via PIL when possible
+    try:
+        from PIL import Image
+
+        for row in rows:
+            if not isinstance(row.get("width"), int) or row.get("width", 0) <= 0:
+                p = PROCESSED_DIR / row["image"]
+                if p.exists():
+                    with Image.open(p) as img:
+                        row["width"], row["height"] = img.size
+    except Exception:  # noqa: BLE001 - PIL optional at manifest time
+        pass
+    errs_total = 0
+    kept: list[dict] = []
+    for row in rows:
+        errs = validate_row(row, check_image=check_images)
+        if errs:
+            errs_total += 1
+            continue
+        kept.append(row)
+    kept.sort(key=lambda r: (r["source"], r["language"], r["id"]))
+    PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+    with open(MANIFEST_PATH, "w", encoding="utf-8") as fh:
+        for row in kept:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    per_lang = Counter(r["language"] for r in kept)
+    per_source = Counter(r["source"] for r in kept)
+    summary = {
+        "rows": len(kept),
+        "dropped_invalid": errs_total,
+        "duplicates_removed": len(rows) - len(kept) - errs_total,
+        "per_language": dict(sorted(per_lang.items())),
+        "per_source": dict(sorted(per_source.items())),
+        "missing_languages": [lang for lang in TARGET_LANGS if lang not in per_lang],
+    }
+    if verbose:
+        print(f"manifest: {MANIFEST_PATH}")
+        print(
+            f"rows: {summary['rows']} (dropped {errs_total} invalid, "
+            f"{summary['duplicates_removed']} dupes)"
+        )
+        print("per language:", json.dumps(summary["per_language"]))
+        print("missing languages:", summary["missing_languages"])
+        print("per source:", json.dumps(summary["per_source"]))
+    return summary
+
+
+def main(argv: list[str] | None = None) -> int:
+    build_manifest()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
