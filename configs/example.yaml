@@ -1,16 +1,28 @@
-# Przykładowa konfiguracja eksperymentu (będzie używana przez lr_model.train)
+# Baseline model A — depthwise "choinka" CNN (torch).
+# Run on the GPU box: uv run python -m lr_model.train.train --config configs/example.yaml
 seed: 42
+run_name: baseline_cnn
 
 data:
-  manifest: data/processed/manifest.jsonl
+  splits_dir: data/processed/splits
   image_size: 384
+  max_per_lang_train: 20000
 
 model:
-  name: baseline_cnn # baseline_cnn | paddle_backbone | mobilevit
+  name: baseline_cnn   # baseline_cnn | mobilevit | efficientformer (paddle_backbone -> configs/paddle.yaml)
   num_classes: 30
+  width_mult: 1.0
+  dropout: 0.3
 
 train:
   epochs: 30
   batch_size: 64
   lr: 1.0e-3
-  loss: focal # ce | focal
+  weight_decay: 1.0e-4
+  loss: focal          # ce | focal
+  focal_gamma: 2.0
+  num_workers: 4
+  max_train_samples: null   # set for smoke/debug
+  amp: true
+
+wandb: false           # true only with WANDB_API_KEY set
