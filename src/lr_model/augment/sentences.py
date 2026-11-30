@@ -8,8 +8,8 @@ consolidated into ``data/corpora/sentences.jsonl`` with records
 :class:`SentenceCorpus` loads the jsonl (or streams the raw Tatoeba files as a
 fallback) and samples a sentence for a target language with length bounds.
 
-CLI to (re)build the consolidated jsonl:
-    uv run python -m lr_model.augment.sentences \
+CLI to download the Tatoeba exports (``--download``) and (re)build the jsonl:
+    uv run python -m lr_model.augment.sentences --download \
         --tatoeba-dir data/corpora/tatoeba --out data/corpora/sentences.jsonl
 """
 
@@ -245,6 +245,37 @@ def build_sentences_jsonl(
     return counts
 
 
+TATOEBA_URL = "https://downloads.tatoeba.org/exports/per_language/{iso3}/{iso3}_sentences.tsv.bz2"
+
+
+def download_tatoeba(tatoeba_dir: str | Path, iso3_codes: list[str] | None = None) -> dict:
+    """Fetch Tatoeba per-language exports (skips files already present)."""
+    import urllib.request
+
+    out = Path(tatoeba_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    status: dict[str, str] = {}
+    for iso3 in iso3_codes or list(ISO3_TO_ISO1):
+        dest = out / f"{iso3}_sentences.tsv.bz2"
+        if dest.exists() and dest.stat().st_size > 0:
+            status[iso3] = "cached"
+            continue
+        tmp = dest.with_suffix(".part")
+        try:
+            req = urllib.request.Request(
+                TATOEBA_URL.format(iso3=iso3), headers={"User-Agent": "lr-model-corpus-fetch"}
+            )
+            with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "wb") as fh:
+                while chunk := r.read(1 << 20):
+                    fh.write(chunk)
+            tmp.replace(dest)
+            status[iso3] = "ok"
+        except Exception as e:  # noqa: BLE001 - one missing language must not stop the rest
+            tmp.unlink(missing_ok=True)
+            status[iso3] = f"error: {e}"
+    return status
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(
         description="Build data/corpora/sentences.jsonl from Tatoeba exports."
@@ -252,7 +283,12 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--tatoeba-dir", default="data/corpora/tatoeba")
     p.add_argument("--out", default="data/corpora/sentences.jsonl")
     p.add_argument("--per-lang-cap", type=int, default=20_000)
+    p.add_argument("--download", action="store_true", help="fetch Tatoeba exports first")
     args = p.parse_args(argv)
+    if args.download:
+        st = download_tatoeba(args.tatoeba_dir)
+        bad = {k: v for k, v in st.items() if v.startswith("error")}
+        print(f"tatoeba: {len(st) - len(bad)}/{len(st)} languages available; errors: {bad}")
     counts = build_sentences_jsonl(args.tatoeba_dir, args.out, args.per_lang_cap)
     total = sum(counts.values())
     print(f"wrote {args.out}: {total} sentences, {len(counts)} languages")

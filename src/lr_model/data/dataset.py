@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 
 from lr_model.data.build_manifest import PROCESSED_DIR, TARGET_LANGS
+from lr_model.data.preprocess import preprocess_row
 
 try:  # torch is in the 'ml' extra
     import torch
@@ -38,12 +39,37 @@ def require_torch() -> None:
         )
 
 
-class ManifestDataset(Dataset):  # type: ignore[misc]
-    """Reads rows {"image", "language", ...} and yields (image_tensor, label).
+def augment_uint8(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Light photometric/geometric train augmentation on an RGB uint8 square.
 
-    Images are resolved relative to ``data/processed`` (override with
-    ``root``), converted BGR->RGB, resized to ``image_size``x``image_size``,
-    normalized to [0,1] and returned as float32 CHW.
+    No flips (mirrored text is not text in that language).
+    """
+    h, w = img.shape[:2]
+    if rng.random() < 0.7:
+        angle = rng.uniform(-4, 4)
+        scale = rng.uniform(0.85, 1.05)
+        m = cv2.getRotationMatrix2D((w / 2, h / 2), angle, scale)
+        m[:, 2] += rng.uniform(-0.04, 0.04, 2) * (w, h)
+        img = cv2.warpAffine(img, m, (w, h), borderMode=cv2.BORDER_REPLICATE)
+    if rng.random() < 0.6:
+        alpha, beta = rng.uniform(0.75, 1.25), rng.uniform(-25, 25)
+        img = cv2.convertScaleAbs(img, alpha=alpha, beta=beta)
+    if rng.random() < 0.15:
+        g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+        img = cv2.cvtColor(g, cv2.COLOR_GRAY2RGB)
+    if rng.random() < 0.15:
+        img = cv2.GaussianBlur(img, (3, 3), 0)
+    return img
+
+
+class ManifestDataset(Dataset):  # type: ignore[misc]
+    """Reads rows {"image", "language", "boxes"?, ...} -> (uint8 CHW tensor, label).
+
+    Preprocessing is :func:`lr_model.data.preprocess.preprocess_row` (quad
+    crop + fold + letterbox). If ``cache_dir`` holds a pre-rendered JPEG for a
+    row (``lr_model.data.cache``) it is used instead. Rows whose language is
+    not in ``langs`` are dropped (an unknown label would crash the loss).
+    Normalisation is done on the GPU inside the model.
     """
 
     def __init__(
@@ -52,28 +78,44 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         root: str | Path = PROCESSED_DIR,
         image_size: int = 384,
         langs: list[str] | None = None,
+        train: bool = False,
+        cache_dir: str | Path | None = None,
     ) -> None:
         require_torch()
-        self.rows = rows
+        self.langs = label_map(langs)
+        self.rows = [r for r in rows if r.get("language") in self.langs]
+        self.n_dropped = len(rows) - len(self.rows)
         self.root = Path(root)
         self.image_size = image_size
-        self.langs = label_map(langs)
+        self.train = train
+        self.cache_dir = Path(cache_dir) if cache_dir else None
 
     def __len__(self) -> int:
         return len(self.rows)
 
+    def labels(self) -> list[int]:
+        return [self.langs[r["language"]] for r in self.rows]
+
+    def _load(self, row: dict) -> np.ndarray:
+        if self.cache_dir is not None:
+            from lr_model.data.cache import cache_path
+
+            p = cache_path(row, self.cache_dir)
+            img = cv2.imread(str(p), cv2.IMREAD_COLOR)
+            if img is not None and img.shape[0] == self.image_size:
+                return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        img = preprocess_row(row, self.root, self.image_size)
+        if img is None:  # unreadable image -> grey placeholder, keep training alive
+            img = np.full((self.image_size, self.image_size, 3), 127, np.uint8)
+        return img
+
     def __getitem__(self, idx: int):
         row = self.rows[idx]
-        img = cv2.imread(str(self.root / row["image"]))
-        if img is None:
-            # unreadable image -> black placeholder, keep training alive
-            img = np.zeros((self.image_size, self.image_size, 3), np.uint8)
-        img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-        img = cv2.resize(img, (self.image_size, self.image_size))
-        arr = img.astype(np.float32) / 255.0
-        tensor = torch.from_numpy(arr.transpose(2, 0, 1))  # HWC -> CHW
-        label = self.langs.get(row["language"], -1)
-        return tensor, label
+        img = self._load(row)
+        if self.train:
+            img = augment_uint8(img, np.random.default_rng())
+        tensor = torch.from_numpy(np.ascontiguousarray(img.transpose(2, 0, 1)))
+        return tensor, self.langs[row["language"]]
 
 
 def load_split(path: str | Path) -> list[dict]:

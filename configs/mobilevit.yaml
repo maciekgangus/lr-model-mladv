@@ -1,0 +1,30 @@
+# Model C — MobileViTv2-1.0 (light transformer), ImageNet pretrained via timm.
+# uv run python -m lr_model.train.train --config configs/mobilevit.yaml
+seed: 42
+run_name: mobilevit_v2
+
+data:
+  splits_dir: data/processed/splits
+  image_size: 384
+  use_cache: true
+
+model:
+  name: mobilevit
+  pretrained: true
+
+train:
+  epochs: 15
+  batch_size: 64
+  lr: 5.0e-4
+  weight_decay: 5.0e-2
+  warmup_epochs: 1
+  loss: ce
+  label_smoothing: 0.1
+  sampler: sqrt_inv
+  augment: true
+  num_workers: 12
+  amp: true
+  channels_last: true
+  compile: false
+
+wandb: false

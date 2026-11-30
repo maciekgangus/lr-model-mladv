@@ -4,7 +4,7 @@ confusion matrix (png) + markdown report into the run dir.
 torch/matplotlib imported lazily — config/CLI plumbing works without them.
 
 Run on the GPU box:
-    uv run python -m lr_model.eval.evaluate --run experiments/baseline
+    uv run python -m lr_model.eval.evaluate --run experiments/baseline_cnn
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
-from lr_model.train.train import EXPERIMENTS, REPO_ROOT
+from lr_model.train.train import EXPERIMENTS
 
 
 def compute_metrics(
@@ -54,6 +54,7 @@ def render_report(metrics: dict, out_md: Path) -> None:
         "# Eval report",
         "",
         f"- n = {metrics['n']}",
+        f"- accuracy = **{metrics.get('acc', '-')}**",
         f"- macro-F1 = **{metrics['macro_f1']}**",
         f"- top-3 acc = **{metrics['top3_acc']}**",
         "",
@@ -62,24 +63,33 @@ def render_report(metrics: dict, out_md: Path) -> None:
     ]
     for lang, m in metrics["per_language"].items():
         lines.append(f"| {lang} | {m['f1']} | {m['recall']} | {m['support']} |")
+    if metrics.get("per_source_acc"):
+        lines += ["", "| source | acc | n |", "|---|---|---|"]
+        for src, m in metrics["per_source_acc"].items():
+            lines.append(f"| {src} | {m['acc']} | {m['n']} |")
     out_md.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def find_run_dir(run: str | None) -> Path:
+    """``run`` or the newest experiments/<run> that has a torch checkpoint."""
+    if run:
+        return Path(run)
+    runs = [p for p in EXPERIMENTS.glob("*") if (p / "checkpoints" / "best.pt").exists()]
+    if not runs:
+        raise SystemExit(f"no experiments/<run>/checkpoints/best.pt under {EXPERIMENTS}")
+    return max(runs, key=lambda p: (p / "checkpoints" / "best.pt").stat().st_mtime)
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--run", default=None, help="experiments/<run_name> (default: newest)")
     ap.add_argument("--split", default="test")
-    ap.add_argument("--batch-size", type=int, default=64)
+    ap.add_argument("--batch-size", type=int, default=128)
+    ap.add_argument("--workers", type=int, default=12)
     args = ap.parse_args(argv)
 
-    if args.run:
-        run_dir = Path(args.run)
-    else:
-        runs = sorted(EXPERIMENTS.glob("*"), key=lambda p: p.stat().st_mtime)
-        run_dir = runs[-1]
+    run_dir = find_run_dir(args.run)
     ckpt = run_dir / "checkpoints" / "best.pt"
-    if not ckpt.exists():
-        ckpt = run_dir / "best.pdparams"
     print(f"run dir: {run_dir}, checkpoint: {ckpt}")
 
     try:
@@ -89,42 +99,41 @@ def main(argv: list[str] | None = None) -> int:
             "torch is required for evaluation — run on the GPU box ('ml' extra)"
         ) from e
 
-    from torch.utils.data import DataLoader
-
-    from lr_model.data.dataset import ManifestDataset, load_split
-    from lr_model.models.build import build_model, is_paddle_model
+    from lr_model.models.build import build_model
+    from lr_model.train.train import TrainConfig, build_datasets, make_loader, predict
 
     payload = torch.load(ckpt, map_location="cpu", weights_only=False)
-    cfg = payload["config"]
+    cfg = TrainConfig(
+        **{k: v for k, v in payload["config"].items() if k in TrainConfig.__dataclass_fields__}
+    )
     langs = payload["langs"]
-    if is_paddle_model(cfg["model"]["name"]):
-        raise SystemExit("checkpoint is paddle-native — evaluate it with train_paddle's loop")
-
-    splits_dir = Path(cfg["data"].get("splits_dir", "data/processed/splits"))
-    if not splits_dir.is_absolute():
-        splits_dir = REPO_ROOT / splits_dir
-    rows = load_split(splits_dir / f"{args.split}.jsonl")
-    ds = ManifestDataset(rows, image_size=cfg["data"].get("image_size", 384))
-    dl = DataLoader(ds, batch_size=args.batch_size, shuffle=False)
+    lang_list = [k for k, _ in sorted(langs.items(), key=lambda kv: kv[1])]
+    cfg.train["batch_size"] = args.batch_size
+    cfg.train["num_workers"] = args.workers
+    cfg.train["max_test_samples"] = None
+    ds = build_datasets(cfg, splits=(args.split,), langs=lang_list)[args.split]
+    ds.train = False
+    dl = make_loader(ds, cfg, torch, train=False)
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    model = build_model(cfg["model"]).to(device)
+    model = build_model({**cfg.model, "pretrained": False}).to(device)
     model.load_state_dict(payload["model"])
-    model.eval()
-
-    y_true, y_pred = [], []
-    top3_ok = 0
-    with torch.no_grad():
-        for x, y in dl:
-            x = x.to(device)
-            logits = model(x)
-            y_pred.extend(logits.argmax(1).cpu().tolist())
-            top3_ok += (logits.topk(3, dim=1).indices.cpu() == y.unsqueeze(1)).any(1).sum().item()
-            y_true.extend(y.tolist())
+    y_true, y_pred, top3_ok = predict(model, dl, device, torch)
 
     metrics = compute_metrics(y_true, y_pred, langs, top3_ok, len(y_true))
-    (run_dir / "eval.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
-    render_report(metrics, run_dir / "eval.md")
+    metrics["acc"] = round(sum(t == p for t, p in zip(y_true, y_pred)) / max(len(y_true), 1), 4)
+    # per-source accuracy: in-the-wild benchmarks vs held-out parts of train sources
+    per_src: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for row, t, p in zip(ds.rows, y_true, y_pred):
+        per_src[row["source"]][0] += int(t == p)
+        per_src[row["source"]][1] += 1
+    metrics["per_source_acc"] = {
+        s: {"acc": round(c / n, 4), "n": n} for s, (c, n) in sorted(per_src.items())
+    }
+    (run_dir / f"eval_{args.split}.json").write_text(
+        json.dumps(metrics, indent=2), encoding="utf-8"
+    )
+    render_report(metrics, run_dir / f"eval_{args.split}.md")
 
     try:
         import matplotlib
@@ -133,22 +142,26 @@ def main(argv: list[str] | None = None) -> int:
         import matplotlib.pyplot as plt
         import numpy as np
 
-        inv = {v: k for k, v in langs.items()}
-        n = len(langs)
-        cm = np.zeros((n, n), dtype=int)
+        n = len(lang_list)
+        cm = np.zeros((n, n), dtype=float)
         for t, p in zip(y_true, y_pred):
             cm[t, p] += 1
+        cm = cm / np.maximum(cm.sum(1, keepdims=True), 1)  # row-normalised (recall)
         fig, ax = plt.subplots(figsize=(12, 10))
-        ax.imshow(cm, cmap="Blues")
-        ax.set_xticks(range(n), [inv.get(i, str(i)) for i in range(n)], rotation=90)
-        ax.set_yticks(range(n), [inv.get(i, str(i)) for i in range(n)])
-        ax.set_title(f"confusion matrix ({args.split}) — macro-F1 {metrics['macro_f1']}")
+        ax.imshow(cm, cmap="Blues", vmin=0, vmax=1)
+        ax.set_xticks(range(n), lang_list, rotation=90)
+        ax.set_yticks(range(n), lang_list)
+        ax.set_xlabel("predicted")
+        ax.set_ylabel("true")
+        ax.set_title(
+            f"confusion matrix ({args.split}, row-normalised) — macro-F1 {metrics['macro_f1']}"
+        )
         fig.tight_layout()
-        fig.savefig(run_dir / "confusion.png", dpi=110)
+        fig.savefig(run_dir / f"confusion_{args.split}.png", dpi=110)
     except ImportError:
         pass
-    print(json.dumps({k: metrics[k] for k in ("macro_f1", "top3_acc", "n")}, indent=2))
-    print(f"report: {run_dir / 'eval.md'}")
+    print(json.dumps({k: metrics[k] for k in ("acc", "macro_f1", "top3_acc", "n")}, indent=2))
+    print(f"report: {run_dir / f'eval_{args.split}.md'}")
     return 0
 
 

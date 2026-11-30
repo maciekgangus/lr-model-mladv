@@ -262,6 +262,7 @@ class Ctx:
         now = time.time()
         if self._usage_cache >= 0 and now - self._usage_at < 5.0:
             return self._usage_cache
+        self.downloaded_now = 0  # fresh scan below sees everything written so far
         total = 0
         for base in (RAW_DIR, PROCESSED_DIR):
             for p in base.rglob("*"):
@@ -275,7 +276,12 @@ class Ctx:
         return total
 
     def can_spend(self, n: int) -> bool:
-        return self.disk_usage() + self.downloaded_now + n < self.budget_bytes
+        # disk_usage() already includes files fetched in this run; adding
+        # downloaded_now as well double-counted them and exhausted the budget
+        # at ~half of it. downloaded_now now only covers bytes written since the
+        # last (cached, <=5 s old) scan — disk_usage() resets it on rescan.
+        usage = self.disk_usage()
+        return usage + self.downloaded_now + n < self.budget_bytes
 
     def add_bytes(self, n: int) -> None:
         self.downloaded_now += n
@@ -1846,21 +1852,30 @@ SOURCES: list[dict] = [
         "patterns": [r"TextOCR_.*\.json$", r"test_images/.*"],
     },
     # ---------------- recorded-only (no download) -------------------------- #
+    # gated HF sets: real downloads once the gate is accepted on the dataset
+    # page AND HF_TOKEN is set; otherwise the handler records them as GATED
     {
         "name": "ivrit_ai_he",
-        "handler": "record",
-        "status": "GATED",
-        "gated_check": "ivrit-ai/hebrew-handwriting-ocr-benchmark",
+        "handler": "hf_stream",
+        "repo": "ivrit-ai/hebrew-handwriting-ocr-benchmark",
+        "config": "lines",
+        "language": "he",
+        "cap": 20000,
+        "splits": ["test"],
+        "text_fields": ["text", "transcription", "label"],
         "license": "other",
-        "notes": "he line-level benchmark; needs HF gate acceptance (+HF_TOKEN)",
+        "notes": "he line-level benchmark; accept the gate on the HF page + set HF_TOKEN",
     },
     {
         "name": "viet_htr_vi",
-        "handler": "record",
-        "status": "GATED",
-        "gated_check": "5CD-AI/VietHTR-Line",
+        "handler": "hf_stream",
+        "repo": "5CD-AI/VietHTR-Line",
+        "language": "vi",
+        "cap": 20000,
+        "splits": ["train"],
         "license": "cc-by-nc-nd",
-        "notes": "60k vi lines; gated-manual; vi covered by HenryBui + mega-sets",
+        "notes": "60k vi lines (CC BY-NC-ND: train only, no redistribution); "
+        "accept the gate on the HF page + set HF_TOKEN",
     },
     {
         "name": "ocr_mlt_50m",
@@ -2123,7 +2138,8 @@ def main() -> int:
         if name in skip:
             continue
         rec = ctx.src(name)
-        if rec.get("status") == "OK" and not args.force:
+        # OK with 0 rows = cut short (e.g. budget) -> retry instead of skipping
+        if rec.get("status") == "OK" and rec.get("rows", 0) > 0 and not args.force:
             print(f"== {name}: already OK ({rec.get('rows', 0)} rows), skipping")
             continue
         print(f"== {name} ({spec['handler']}) ...", flush=True)

@@ -26,7 +26,12 @@ import yaml
 
 from lr_model.augment.detect import DetectionBackend, MockBackend, get_detector
 from lr_model.augment.handwriting import HandwritingStyle, render_handwriting_layer
-from lr_model.augment.inpaint import InpaintBackend, build_mask, get_inpainter
+from lr_model.augment.inpaint import (
+    InpaintBackend,
+    build_mask,
+    estimate_background,
+    get_inpainter,
+)
 from lr_model.augment.render import (
     FontPool,
     guess_script,
@@ -46,6 +51,9 @@ class PipelineConfig:
 
     input: str = ""
     out: str = "experiments/augmentation-examples"
+    # output file stem; default = input file stem (collides across sources with
+    # equal file names — batch runners should pass a unique stem)
+    out_stem: str | None = None
     target_langs: list[str] = field(default_factory=lambda: ["pl", "de"])
     limit: int = 20
     detector: str = "auto"  # auto | paddleocr | mock
@@ -62,6 +70,9 @@ class PipelineConfig:
     font_dirs: list[str] = field(default_factory=lambda: ["assets/fonts", "data/fonts"])
     dilate: int = 6
     feather: int = 9
+    # when the text mask covers at least this fraction of the image (line/word
+    # crops), inpainting has no context -> morphological background estimate
+    bg_fill_coverage: float = 0.35
     inpaint_radius: int = 4
     handwriting: dict = field(default_factory=lambda: asdict(HandwritingStyle()))
 
@@ -111,6 +122,8 @@ def process_image(
     if not quads:
         return [{**base, "status": "no_quads"}]
 
+    all_quads = quads  # erase-all must also wipe slivers we will not render into,
+    # otherwise small source-language text survives under the target label
     quads = [q for q in quads if q.area >= cfg.min_quad_area and q.height >= 10]
     if not quads:
         return [{**base, "status": "no_usable_quads"}]
@@ -120,9 +133,15 @@ def process_image(
     else:
         selected = quads
 
-    mask_targets = quads if cfg.erase_all else selected
+    mask_targets = all_quads if cfg.erase_all else selected
     mask = build_mask(img.shape, mask_targets, dilate=cfg.dilate, feather=cfg.feather)
-    cleaned = inpainter.inpaint(img, mask)
+    coverage = float((mask > 0.5).mean())
+    if coverage >= cfg.bg_fill_coverage:
+        # line/word crop: the image is essentially all text — clean the whole
+        # image (partially visible neighbour lines are often not detected)
+        cleaned = estimate_background(img)
+    else:
+        cleaned = inpainter.inpaint(img, mask)
 
     out_img = cleaned.copy()
     render_mask = np.zeros(img.shape[:2], dtype=np.uint8)
@@ -145,7 +164,17 @@ def process_image(
             )
             continue
         script = guess_script(text)
-        font = font_pool.for_script(script, rng)
+        font = font_pool.for_script(script, rng, text=text)
+        if font is None:  # no font has all glyphs -> tofu boxes; skip this quad
+            records.append(
+                {
+                    **base,
+                    "quad_index": qi,
+                    "quad": quad.to_list(),
+                    "status": "error: no font covers text",
+                }
+            )
+            continue
         w, h = quad_size(quad)
         ink = sample_ink_color(cleaned, quad, rng)
         hw = bool(rng.random() < cfg.handwriting_prob)
@@ -184,7 +213,7 @@ def process_image(
             }
         )
 
-    stem = image_path.stem
+    stem = cfg.out_stem or image_path.stem
     out_dir = Path(cfg.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     out_image = out_dir / f"{stem}_aug.png"

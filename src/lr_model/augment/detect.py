@@ -106,6 +106,13 @@ class PaddleOCRBackend:
         from paddleocr import PaddleOCR  # lazy import
 
         kwargs.setdefault("use_textline_orientation", True)
+        # paddle 3.x CPU: the oneDNN executor cannot run PP-OCRv5 graphs
+        # ("ConvertPirAttribute2RuntimeAttribute not support") -> plain CPU kernels
+        kwargs.setdefault("enable_mkldnn", False)
+        # doc orientation/unwarping (UVDoc) re-maps pixels: polygons would no
+        # longer match the input image and recognition degrades on lines
+        kwargs.setdefault("use_doc_orientation_classify", False)
+        kwargs.setdefault("use_doc_unwarping", False)
         self._ocr = PaddleOCR(lang=lang, **kwargs)
 
     def detect(self, image_bgr: np.ndarray) -> list[Quad]:
@@ -116,9 +123,13 @@ class PaddleOCRBackend:
             results = self._ocr.ocr(image_bgr, cls=False)  # PaddleOCR 2.x
         for item in results or []:
             if isinstance(item, dict):  # 3.x
-                polys = item.get("dt_polys") or []
-                texts = item.get("rec_texts") or [None] * len(polys)
-                scores = item.get("rec_scores") or [1.0] * len(polys)
+                # values may be numpy arrays: never use them in a boolean context
+                polys = item.get("dt_polys")
+                polys = [] if polys is None else list(polys)
+                texts = item.get("rec_texts")
+                texts = [None] * len(polys) if texts is None else list(texts)
+                scores = item.get("rec_scores")
+                scores = [1.0] * len(polys) if scores is None else list(scores)
                 for poly, text, score in zip(polys, texts, scores):
                     quads.append(Quad(np.asarray(poly, dtype=np.float32), text, float(score)))
             else:  # 2.x: [[box, (text, score)], ...] or None
@@ -177,12 +188,47 @@ class MockBackend:
         return quads
 
 
+class PaddleDetBackend:
+    """Detection-only PP-OCRv5 (``paddleocr.TextDetection``), no recognition.
+
+    The augmentation only needs the quads; the full PaddleOCR pipeline also
+    recognises every line (+ orientation models) and is ~100x slower on CPU
+    (~40 s vs ~0.4 s per page). ``Quad.text`` stays None.
+    """
+
+    name = "paddledet"
+
+    def __init__(self, model_name: str = "PP-OCRv5_mobile_det", **kwargs) -> None:
+        if not paddleocr_available():
+            raise RuntimeError("PaddleDetBackend requires paddleocr + paddlepaddle")
+        from paddleocr import TextDetection  # lazy import
+
+        kwargs.setdefault("enable_mkldnn", False)  # see PaddleOCRBackend
+        self._det = TextDetection(model_name=model_name, **kwargs)
+
+    def detect(self, image_bgr: np.ndarray) -> list[Quad]:
+        quads: list[Quad] = []
+        for item in self._det.predict(image_bgr) or []:
+            polys = item.get("dt_polys")
+            scores = item.get("dt_scores")
+            polys = [] if polys is None else list(polys)
+            scores = [1.0] * len(polys) if scores is None else list(scores)
+            for poly, score in zip(polys, scores):
+                pts = np.asarray(poly, dtype=np.float32)
+                if pts.shape == (4, 2):
+                    quads.append(Quad(pts, None, float(score)))
+        quads.sort(key=lambda q: float(q.points[:, 1].mean()))
+        return quads
+
+
 def get_detector(name: str = "auto", **kwargs) -> DetectionBackend:
-    """Factory. ``auto`` picks paddleocr when installed, else the mock backend."""
+    """Factory. ``auto`` picks paddledet when installed, else the mock backend."""
     if name == "auto":
-        name = "paddleocr" if paddleocr_available() else "mock"
+        name = "paddledet" if paddleocr_available() else "mock"
     if name == "paddleocr":
         return PaddleOCRBackend(**kwargs)
+    if name == "paddledet":
+        return PaddleDetBackend(**kwargs)
     if name == "mock":
         return MockBackend(**kwargs)
-    raise ValueError(f"unknown detector backend: {name!r} (expected auto|paddleocr|mock)")
+    raise ValueError(f"unknown detector backend: {name!r} (expected auto|paddledet|paddleocr|mock)")

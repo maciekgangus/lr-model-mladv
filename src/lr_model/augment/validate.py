@@ -65,7 +65,12 @@ class _OCREngine:
         if self.available:
             from paddleocr import PaddleOCR
 
-            self._ocr = PaddleOCR(use_textline_orientation=False)
+            self._ocr = PaddleOCR(
+                use_textline_orientation=False,
+                enable_mkldnn=False,
+                use_doc_orientation_classify=False,
+                use_doc_unwarping=False,
+            )
 
     def recognize(self, image_bgr: np.ndarray) -> str:
         if not self.available or self._ocr is None:

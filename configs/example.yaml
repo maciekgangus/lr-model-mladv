@@ -1,28 +1,32 @@
-# Baseline model A — depthwise "choinka" CNN (torch).
-# Run on the GPU box: uv run python -m lr_model.train.train --config configs/example.yaml
+# Baseline model A — depthwise "choinka" CNN (torch), trained from scratch.
+# uv run python -m lr_model.train.train --config configs/example.yaml   (make train)
 seed: 42
 run_name: baseline_cnn
 
 data:
   splits_dir: data/processed/splits
   image_size: 384
-  max_per_lang_train: 20000
+  max_per_lang_train: 20000   # applied by `make splits` (lr_model.data.splits)
+  use_cache: true             # data/processed/cache/s384 (make cache)
 
 model:
-  name: baseline_cnn   # baseline_cnn | mobilevit | efficientformer (paddle_backbone -> configs/paddle.yaml)
-  num_classes: 30
+  name: baseline_cnn   # baseline_cnn | hgnetv2 | mobilevit
   width_mult: 1.0
   dropout: 0.3
 
 train:
   epochs: 30
-  batch_size: 64
-  lr: 1.0e-3
+  batch_size: 128
+  lr: 2.0e-3
   weight_decay: 1.0e-4
+  warmup_epochs: 1
   loss: focal          # ce | focal
   focal_gamma: 2.0
-  num_workers: 4
-  max_train_samples: null   # set for smoke/debug
-  amp: true
+  sampler: sqrt_inv    # class-balanced sampling (hu has ~40 rows, en 20k)
+  augment: true
+  num_workers: 12
+  amp: true            # bf16 autocast
+  channels_last: true
+  compile: false
 
 wandb: false           # true only with WANDB_API_KEY set

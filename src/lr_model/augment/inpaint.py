@@ -152,6 +152,24 @@ class SDInpaintBackend:
         )
 
 
+def estimate_background(img_bgr: np.ndarray, stroke: int | None = None) -> np.ndarray:
+    """Paper/background estimate with the text strokes removed (no inpainting).
+
+    Inpainting needs surrounding context; on line/word crops the text quad is
+    the whole image, so there is nothing to inpaint from. Grey-level
+    morphology removes thin strokes instead: dilation (max filter) erases dark
+    ink on light paper, erosion erases light text on dark background; a median
+    blur then smooths the block artefacts while keeping paper shading.
+    """
+    h, w = img_bgr.shape[:2]
+    k = stroke or max(7, (min(h, w) // 6) | 1)
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (k, k))
+    gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
+    dark_ink = float(np.median(gray)) >= float(gray.mean())  # paper dominates and is light
+    bg = cv2.dilate(img_bgr, kernel) if dark_ink else cv2.erode(img_bgr, kernel)
+    return cv2.medianBlur(bg, min(k | 1, 255))
+
+
 def get_inpainter(name: str = "telea", **kwargs) -> InpaintBackend:
     """Factory: telea (CPU default) | lama | sd-inpaint."""
     if name == "telea":

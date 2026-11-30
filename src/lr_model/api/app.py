@@ -1,30 +1,31 @@
 """FastAPI demo app — POST /predict with an image returns the detected language.
 
-fastapi/torch are imported lazily. Run on the GPU box:
-    uv run uvicorn lr_model.api.app:app --port 8000
-or programmatically: ``create_app("experiments/baseline")``.
+fastapi/torch are imported lazily. Run:
+    MODEL_DIR=experiments/baseline_cnn make serve
+    # = uv run uvicorn --factory lr_model.api.app:create_app_from_env --port 8000
+or programmatically: ``create_app("experiments/baseline_cnn")``.
+Without MODEL_DIR the newest run with checkpoints/best.pt is served.
 """
 
-from __future__ import annotations
-
+import os
 from pathlib import Path
 
-app = None  # built lazily by create_app(); module-level `app` for uvicorn when MODEL_DIR set
 
-
-def create_app(model_dir: str | Path = "experiments/baseline"):
+def create_app(model_dir: str | Path | None = None):
     try:
         import torch
-        from fastapi import FastAPI, File, UploadFile
+        from fastapi import FastAPI, File, HTTPException, UploadFile
     except ImportError as e:
         raise ImportError("install the 'ml' + 'serve' extras on the serving box") from e
 
     import cv2
     import numpy as np
 
+    from lr_model.data.preprocess import preprocess_bgr
+    from lr_model.eval.evaluate import find_run_dir
     from lr_model.models.build import build_model
 
-    model_dir = Path(model_dir)
+    model_dir = find_run_dir(str(model_dir) if model_dir else None)
     payload = torch.load(
         model_dir / "checkpoints" / "best.pt", map_location="cpu", weights_only=False
     )
@@ -34,7 +35,7 @@ def create_app(model_dir: str | Path = "experiments/baseline"):
     size = cfg["data"].get("image_size", 384)
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    model = build_model(cfg["model"]).to(device)
+    model = build_model({**cfg["model"], "pretrained": False}).to(device)
     model.load_state_dict(payload["model"])
     model.eval()
 
@@ -42,7 +43,12 @@ def create_app(model_dir: str | Path = "experiments/baseline"):
 
     @api.get("/health")
     def health():
-        return {"status": "ok", "model": cfg["model"]["name"], "device": device}
+        return {
+            "status": "ok",
+            "model": cfg["model"]["name"],
+            "run": model_dir.name,
+            "device": device,
+        }
 
     @api.get("/languages")
     def languages():
@@ -51,20 +57,14 @@ def create_app(model_dir: str | Path = "experiments/baseline"):
     @api.post("/predict")
     async def predict(file: UploadFile = File(...)):  # noqa: B008
         blob = await file.read()
-        arr = np.frombuffer(blob, np.uint8)
-        img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        img = cv2.imdecode(np.frombuffer(blob, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
-            return {"error": "unreadable image"}
-        img = cv2.cvtColor(cv2.resize(img, (size, size)), cv2.COLOR_BGR2RGB)
-        x = (
-            torch.from_numpy(img.astype(np.float32).transpose(2, 0, 1) / 255.0)
-            .unsqueeze(0)
-            .to(device)
-        )
+            raise HTTPException(status_code=400, detail="unreadable image")
+        x = torch.from_numpy(preprocess_bgr(img, size).transpose(2, 0, 1).copy())
         with torch.no_grad():
-            logits = model(x)[0]
+            logits = model(x.unsqueeze(0).to(device))[0].float()
         probs = torch.softmax(logits, 0)
-        top = probs.topk(3)
+        top = probs.topk(min(3, probs.numel()))
         return {
             "language": inv[int(top.indices[0])],
             "confidence": round(float(top.values[0]), 4),
@@ -77,10 +77,12 @@ def create_app(model_dir: str | Path = "experiments/baseline"):
     return api
 
 
-if __name__ == "__main__":
-    import os
+def create_app_from_env():
+    """uvicorn ``--factory`` entry point: serves ``$MODEL_DIR`` (or the newest run)."""
+    return create_app(os.environ.get("MODEL_DIR") or None)
 
-    app = create_app(os.environ.get("MODEL_DIR", "experiments/baseline"))
+
+if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(create_app_from_env(), host="0.0.0.0", port=8000)

@@ -158,6 +158,26 @@ class FontInfo:
     def name(self) -> str:
         return self.path.stem
 
+    def covers(self, text: str) -> bool:
+        """True when the font's cmap has a glyph for every non-space character."""
+        cmap = _font_cmap(str(self.path))
+        return all(ord(c) in cmap for c in text if not c.isspace())
+
+
+_CMAP_CACHE: dict[str, frozenset[int]] = {}
+
+
+def _font_cmap(path: str) -> frozenset[int]:
+    if path not in _CMAP_CACHE:
+        try:
+            from fontTools.ttLib import TTFont
+
+            with TTFont(path, lazy=True) as tt:
+                _CMAP_CACHE[path] = frozenset(tt.getBestCmap() or {})
+        except Exception:  # noqa: BLE001 - unreadable font: treat as covering nothing
+            _CMAP_CACHE[path] = frozenset()
+    return _CMAP_CACHE[path]
+
 
 class FontPool:
     """A pool of TTF fonts discovered in one or more directories.
@@ -199,12 +219,24 @@ class FontPool:
                 return list(scripts)
         return ["latin"]
 
-    def for_script(self, script: str, rng: np.random.Generator | None = None) -> FontInfo:
+    def for_script(
+        self, script: str, rng: np.random.Generator | None = None, text: str | None = None
+    ) -> FontInfo | None:
         """Pick a font covering ``script`` (random among candidates if rng given).
 
         Fonts that explicitly list ``script`` win; latin-only fonts are only a
-        fallback (they usually lack the target glyphs → tofu boxes).
+        fallback (they usually lack the target glyphs → tofu boxes). With
+        ``text`` the choice is restricted to fonts whose cmap actually covers
+        every character (e.g. Vietnamese needs ơ/ư/ạ, missing in many latin
+        handwriting fonts); returns None when no font covers it.
         """
+        if text is not None:
+            covering = [f for f in self.fonts if f.covers(text)]
+            if not covering:
+                return None
+            sub = FontPool.__new__(FontPool)
+            sub.fonts = covering
+            return sub.for_script(script, rng)
         cands = [f for f in self.fonts if script in f.scripts]
         if not cands:
             cands = [f for f in self.fonts if "latin" in f.scripts]

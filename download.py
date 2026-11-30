@@ -18,5 +18,8 @@ from pathlib import Path
 
 if __name__ == "__main__":
     script = Path(__file__).resolve().parent / "scripts" / "download_p0.py"
-    sys.argv = [str(script), *sys.argv[1:]]
+    args = sys.argv[1:]
+    if args[:1] == ["--"]:  # allow `download.py -- --list` (uv-style passthrough)
+        args = args[1:]
+    sys.argv = [str(script), *args]
     runpy.run_path(str(script), run_name="__main__")

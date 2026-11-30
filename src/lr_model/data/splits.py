@@ -37,6 +37,9 @@ TEST_SOURCE_HINTS = (
     "svt",
 )
 
+# Synthetic rows derived from other images -> train-only (never val/test).
+TRAIN_ONLY_SOURCES = ("augmented",)
+
 SPLIT_NAMES = ("train", "val", "test")
 
 
@@ -55,6 +58,10 @@ def is_test_source(source: str) -> bool:
     return any(h in s for h in TEST_SOURCE_HINTS)
 
 
+def is_train_only_source(source: str) -> bool:
+    return source.lower() in TRAIN_ONLY_SOURCES
+
+
 def build_splits(
     rows: list[dict],
     val_ratio: float = 0.05,
@@ -64,9 +71,12 @@ def build_splits(
 ) -> dict[str, list[dict]]:
     """Return {"train": [...], "val": [...], "test": [...]}.
 
-    Per source: test-source rows all go to test; other rows are shuffled
-    (seeded) and cut into val/test by ratio, the rest is train. Then train is
-    capped per language (random, seeded) if ``max_per_lang_train`` is set.
+    Per source: test-source rows all go to test; train-only sources
+    (augmentation output) all go to train; other rows are grouped by
+    ``image`` (word-level rows share one page image — a page must never be
+    split across train/test), groups are shuffled (seeded) and cut into
+    val/test by ratio, the rest is train. Then train is capped per language
+    (random, seeded) if ``max_per_lang_train`` is set.
     """
     rng = random.Random(seed)
     by_source: dict[str, list[dict]] = defaultdict(list)
@@ -75,17 +85,30 @@ def build_splits(
 
     splits: dict[str, list[dict]] = {k: [] for k in SPLIT_NAMES}
     for source, srows in sorted(by_source.items()):
-        srows = list(srows)
-        rng.shuffle(srows)
         if is_test_source(source):
             splits["test"].extend(srows)
             continue
-        n = len(srows)
-        n_test = int(n * test_ratio)
-        n_val = int(n * val_ratio)
-        splits["test"].extend(srows[:n_test])
-        splits["val"].extend(srows[n_test : n_test + n_val])
-        splits["train"].extend(srows[n_test + n_val :])
+        if is_train_only_source(source):
+            splits["train"].extend(srows)
+            continue
+        groups: dict[str, list[dict]] = defaultdict(list)
+        for r in srows:
+            groups[r.get("image") or r["id"]].append(r)
+        keys = sorted(groups)
+        rng.shuffle(keys)
+        n_rows = len(srows)
+        target_test, target_val = int(n_rows * test_ratio), int(n_rows * val_ratio)
+        n_test = n_val = 0
+        for k in keys:
+            g = groups[k]
+            if n_test < target_test:
+                splits["test"].extend(g)
+                n_test += len(g)
+            elif n_val < target_val:
+                splits["val"].extend(g)
+                n_val += len(g)
+            else:
+                splits["train"].extend(g)
 
     if max_per_lang_train:
         per_lang: dict[str, list[dict]] = defaultdict(list)
