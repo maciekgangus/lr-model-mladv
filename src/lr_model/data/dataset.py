@@ -59,6 +59,8 @@ def augment_uint8(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         img = cv2.cvtColor(g, cv2.COLOR_GRAY2RGB)
     if rng.random() < 0.15:
         img = cv2.GaussianBlur(img, (3, 3), 0)
+    if rng.random() < 0.2:  # polarity: light-on-dark text exists in every language
+        img = 255 - img
     return img
 
 

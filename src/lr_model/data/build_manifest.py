@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import sys
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -64,6 +65,72 @@ TARGET_SET = set(TARGET_LANGS)
 
 REQUIRED_KEYS = {"id", "source", "language", "image", "width", "height"}
 
+# Unicode script (first word of unicodedata.name) that a transcription in each
+# language is expected to be written in. Used to catch mislabelled rows.
+_LATIN_LANGS = "en pl de fr es it pt nl cs sk hu ro tr sv da fi et lt vi".split()
+LANG_SCRIPTS: dict[str, set[str]] = {
+    **{lang: {"LATIN"} for lang in _LATIN_LANGS},
+    "ru": {"CYRILLIC"},
+    "uk": {"CYRILLIC"},
+    "bg": {"CYRILLIC"},
+    "el": {"GREEK"},
+    "zh": {"CJK"},
+    "ja": {"CJK", "HIRAGANA", "KATAKANA"},
+    "ko": {"HANGUL", "CJK"},
+    "hi": {"DEVANAGARI"},
+    "th": {"THAI"},
+    "ar": {"ARABIC"},
+    "he": {"HEBREW"},
+}
+
+# Sources whose per-row language label is unreliable -> excluded entirely.
+# pl_pages (brezgis/samogita-records): Lithuanian parish registers written in
+# Russian, Lithuanian *or* Polish (dataset card: language [ru, lt, pl]).
+DROP_SOURCES = {"pl_pages"}
+
+# (source, dominant script of the transcription) -> corrected language.
+# hi_lines (hari31416/hindi-english-line-ocr) mixes English lines in (~24 %).
+RELABEL_BY_SCRIPT = {("hi_lines", "LATIN"): "en"}
+
+
+def dominant_script(text: str) -> str | None:
+    """Most frequent Unicode script among the letters of ``text`` (None if no letters)."""
+    counts: Counter[str] = Counter()
+    for ch in text:
+        if ch.isalpha():
+            counts[unicodedata.name(ch, "UNKNOWN").split()[0]] += 1
+    return counts.most_common(1)[0][0] if counts else None
+
+
+def clean_rows(rows: list[dict]) -> tuple[list[dict], Counter]:
+    """Drop / relabel rows whose label contradicts their source or transcription.
+
+    Rows without a transcription are kept (nothing to check against). Returns
+    ``(kept_rows, Counter of actions)``; relabelled rows are copies.
+    """
+    stats: Counter[str] = Counter()
+    kept: list[dict] = []
+    for row in rows:
+        if row["source"] in DROP_SOURCES:
+            stats[f"drop_source:{row['source']}"] += 1
+            continue
+        text = row.get("text")
+        if text:
+            script = dominant_script(text)
+            if script is None:
+                stats["drop_no_letters"] += 1
+                continue
+            if script not in LANG_SCRIPTS.get(row["language"], {script}):
+                new_lang = RELABEL_BY_SCRIPT.get((row["source"], script))
+                if new_lang:
+                    row = {**row, "language": new_lang}
+                    stats[f"relabel:{row['source']}->{new_lang}"] += 1
+                else:
+                    stats["drop_script_mismatch"] += 1
+                    continue
+        kept.append(row)
+    return kept, stats
+
 
 def validate_row(row: dict, *, check_image: bool = True) -> list[str]:
     """Return a list of schema violations for one manifest row (empty = OK)."""
@@ -98,6 +165,11 @@ def validate_row(row: dict, *, check_image: bool = True) -> list[str]:
         if not isinstance(v, int) or isinstance(v, bool) or v <= 0:
             errs.append(f"{dim} must be a positive int, got {v!r}")
     return errs
+
+
+def _n_dropped(stats: Counter) -> int:
+    """Number of rows removed (not relabelled) by :func:`clean_rows`."""
+    return sum(v for k, v in stats.items() if k.startswith("drop"))
 
 
 def iter_row_files() -> list[Path]:
@@ -146,6 +218,7 @@ def build_manifest(*, check_images: bool = True, verbose: bool = True) -> dict:
             errs_total += 1
             continue
         kept.append(row)
+    kept, clean_stats = clean_rows(kept)
     kept.sort(key=lambda r: (r["source"], r["language"], r["id"]))
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
     with open(MANIFEST_PATH, "w", encoding="utf-8") as fh:
@@ -156,7 +229,8 @@ def build_manifest(*, check_images: bool = True, verbose: bool = True) -> dict:
     summary = {
         "rows": len(kept),
         "dropped_invalid": errs_total,
-        "duplicates_removed": len(rows) - len(kept) - errs_total,
+        "duplicates_removed": len(rows) - len(kept) - errs_total - _n_dropped(clean_stats),
+        "cleaning": dict(sorted(clean_stats.items())),
         "per_language": dict(sorted(per_lang.items())),
         "per_source": dict(sorted(per_source.items())),
         "missing_languages": [lang for lang in TARGET_LANGS if lang not in per_lang],
@@ -167,6 +241,7 @@ def build_manifest(*, check_images: bool = True, verbose: bool = True) -> dict:
             f"rows: {summary['rows']} (dropped {errs_total} invalid, "
             f"{summary['duplicates_removed']} dupes)"
         )
+        print("cleaning:", json.dumps(summary["cleaning"]))
         print("per language:", json.dumps(summary["per_language"]))
         print("missing languages:", summary["missing_languages"])
         print("per source:", json.dumps(summary["per_source"]))

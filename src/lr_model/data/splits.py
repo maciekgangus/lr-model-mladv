@@ -8,8 +8,14 @@ Rules:
   train for class balancing;
 - deterministic (seeded).
 
+- optional ``--holdout-sources``: whole sources moved to a separate
+  ``holdout`` split. With mostly one source per language, val/test are slices
+  of the training sources and largely measure *dataset* identity; a source the
+  model never saw (for a language it did see from another source) is the
+  honest cross-source language-ID check.
+
 Run: ``uv run python -m lr_model.data.splits`` (writes
-``data/processed/splits/{train,val,test}.jsonl`` + ``splits_report.json``).
+``data/processed/splits/{train,val,test[,holdout]}.jsonl`` + ``splits_report.json``).
 """
 
 from __future__ import annotations
@@ -24,13 +30,12 @@ from lr_model.data.build_manifest import MANIFEST_PATH, PROCESSED_DIR, TARGET_LA
 
 SPLITS_DIR = PROCESSED_DIR / "splits"
 
-# Sources that are in-the-wild benchmarks -> test-only (never trained on).
+# Held-out in-the-wild benchmarks -> test-only (never trained on). Everything
+# else (incl. COCO-Text / Total-Text / HierText / TextOCR scene text) is split
+# normally per image, so the model actually trains on in-the-wild text too —
+# without these in train we would be training on handwriting only.
 TEST_SOURCE_HINTS = (
     "icdar2015",
-    "cocotext",
-    "total_text",
-    "hiertext",
-    "textocr",
     "evarest",
     "mlt",
     "rects",
@@ -38,7 +43,8 @@ TEST_SOURCE_HINTS = (
 )
 
 # Synthetic rows derived from other images -> train-only (never val/test).
-TRAIN_ONLY_SOURCES = ("augmented",)
+# Matched as a prefix: "augmented" (inpainting), "augmented_format", ...
+TRAIN_ONLY_PREFIX = "augmented"
 
 SPLIT_NAMES = ("train", "val", "test")
 
@@ -59,7 +65,7 @@ def is_test_source(source: str) -> bool:
 
 
 def is_train_only_source(source: str) -> bool:
-    return source.lower() in TRAIN_ONLY_SOURCES
+    return source.lower().startswith(TRAIN_ONLY_PREFIX)
 
 
 def build_splits(
@@ -68,8 +74,11 @@ def build_splits(
     test_ratio: float = 0.10,
     seed: int = 42,
     max_per_lang_train: int | None = None,
+    holdout_sources: tuple[str, ...] | list[str] = (),
 ) -> dict[str, list[dict]]:
-    """Return {"train": [...], "val": [...], "test": [...]}.
+    """Return {"train": [...], "val": [...], "test": [...]} (+ "holdout" if requested).
+
+    Sources named in ``holdout_sources`` go entirely to the ``holdout`` split.
 
     Per source: test-source rows all go to test; train-only sources
     (augmentation output) all go to train; other rows are grouped by
@@ -83,8 +92,17 @@ def build_splits(
     for r in rows:
         by_source[r["source"]].append(r)
 
+    holdout = set(holdout_sources)
+    unknown = holdout - by_source.keys()
+    if unknown:
+        raise ValueError(f"holdout sources not in manifest: {sorted(unknown)}")
     splits: dict[str, list[dict]] = {k: [] for k in SPLIT_NAMES}
+    if holdout:
+        splits["holdout"] = []
     for source, srows in sorted(by_source.items()):
+        if source in holdout:
+            splits["holdout"].extend(srows)
+            continue
         if is_test_source(source):
             splits["test"].extend(srows)
             continue
@@ -111,18 +129,24 @@ def build_splits(
                 splits["train"].extend(g)
 
     if max_per_lang_train:
+        # cap real rows only; derived (train-only) rows are added on top, so
+        # adding augmentation never changes which real rows are kept
         per_lang: dict[str, list[dict]] = defaultdict(list)
+        derived: list[dict] = []
         for r in splits["train"]:
-            per_lang[r["language"]].append(r)
+            if is_train_only_source(r["source"]):
+                derived.append(r)
+            else:
+                per_lang[r["language"]].append(r)
         capped: list[dict] = []
         for lang, lrows in per_lang.items():
             if len(lrows) > max_per_lang_train:
                 rng.shuffle(lrows)
                 lrows = lrows[:max_per_lang_train]
             capped.extend(lrows)
-        splits["train"] = capped
+        splits["train"] = capped + derived
 
-    for k in SPLIT_NAMES:
+    for k in splits:
         rng.shuffle(splits[k])
     return splits
 
@@ -163,6 +187,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--test-ratio", type=float, default=0.10)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--max-per-lang-train", type=int, default=None)
+    ap.add_argument(
+        "--holdout-sources",
+        default="",
+        help="comma-separated sources moved entirely to a separate 'holdout' split",
+    )
     args = ap.parse_args(argv)
 
     rows = load_manifest(args.manifest)
@@ -172,9 +201,10 @@ def main(argv: list[str] | None = None) -> int:
         test_ratio=args.test_ratio,
         seed=args.seed,
         max_per_lang_train=args.max_per_lang_train,
+        holdout_sources=[s for s in args.holdout_sources.split(",") if s],
     )
     report = write_splits(splits, args.out_dir)
-    for name in SPLIT_NAMES:
+    for name in splits:
         r = report[name]
         n_src = len(r["per_source"])
         print(f"{name}: {r['rows']} rows, {n_src} sources, missing: {r['missing_languages']}")
