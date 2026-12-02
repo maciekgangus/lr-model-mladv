@@ -93,6 +93,26 @@ TARGET_LANGS = [
 TARGET_SET = set(TARGET_LANGS)
 # ISO 639-2/639-1 aliases seen in the wild -> our ISO 639-1 target codes
 LANG_ALIASES = {
+    # ISO 639-3 / B codes (e.g. CATMuS)
+    "deu": "de",
+    "ger": "de",
+    "fra": "fr",
+    "fre": "fr",
+    "eng": "en",
+    "ita": "it",
+    "spa": "es",
+    "por": "pt",
+    "nld": "nl",
+    "dut": "nl",
+    "swe": "sv",
+    "pol": "pl",
+    "ces": "cs",
+    "cze": "cs",
+    "slk": "sk",
+    "hun": "hu",
+    "dan": "da",
+    "ara": "ar",
+    "heb": "he",
     "iw": "he",
     "in": "id",
     "ji": "yi",
@@ -480,6 +500,7 @@ def handler_hf_stream(ctx: Ctx, spec: dict) -> None:
     lang_field = spec.get("lang_field")
     label_field = spec.get("label_field")
     image_field = spec.get("image_field", "image")
+    where = spec.get("where", {})  # field -> required value (row filter)
     box_fn = spec.get("box_fn")
     rec = ctx.src(name)
     try:
@@ -525,6 +546,8 @@ def handler_hf_stream(ctx: Ctx, spec: dict) -> None:
             for i, row in enumerate(rows):
                 if total >= cap or not ctx.can_spend(1 << 20):
                     break
+                if any(row.get(k) != v for k, v in where.items()):
+                    continue
                 lang = norm_lang(row.get(lang_field)) if lang_field else default_lang
                 if lang is None:
                     continue
@@ -570,7 +593,10 @@ def handler_hf_stream(ctx: Ctx, spec: dict) -> None:
                 if img is None:
                     continue
                 stem = f"{hf_path.rsplit('/', 2)[-2]}-{rg}-{i}"
-                rel, w, h, _ = ctx.save_pil(img, name, lang, stem)
+                try:
+                    rel, w, h, _ = ctx.save_pil(img, name, lang, stem)
+                except OSError:  # truncated / corrupt image bytes: skip the row
+                    continue
                 boxes = box_fn(row) if box_fn else None
                 if boxes and len(boxes) > 1:
                     for j, (quad, btext) in enumerate(boxes):
@@ -798,7 +824,10 @@ def handler_urls(ctx: Ctx, spec: dict) -> None:
     archives = {}
     try:
         for url in spec["urls"]:
-            fn = url.split("?")[0].rstrip("/").split("/")[-1] or "download.bin"
+            fn = (
+                re.sub(r"/content$", "", url.split("?")[0].rstrip("/")).split("/")[-1]
+                or "download.bin"
+            )
             dest = dest_dir / fn
             if not dest.exists():
                 size = int(
@@ -968,6 +997,119 @@ def parse_nexdata5711(ctx: Ctx, spec: dict, dest: Path) -> None:
                 },
             )
         n += 1
+
+
+def parse_iiit_hw_words(ctx: Ctx, spec: dict, dest: Path) -> None:
+    """IIIT-INDIC-HW-WORDS zip: ``<split>/<split>_gt.txt`` (``path\ttext``) + images."""
+    name, lang = spec["name"], spec["language"]
+    cap = spec.get("cap", 12000)
+    n = 0
+    for zp in sorted(dest.glob("*.zip")):
+        split = zp.stem
+        with zipfile.ZipFile(zp) as zf:
+            gt = zf.read(f"{split}/{split}_gt.txt").decode("utf-8", errors="replace")
+            for line in gt.splitlines():
+                if n >= cap or not ctx.can_spend(1 << 20):
+                    return
+                path, _, text = line.partition("\t")
+                if not path or not text:
+                    continue
+                blob = zf.read(f"{split}/{path.strip()}")
+                stem = path.strip().rsplit(".", 1)[0].replace("/", "_")
+                rel, w, h, _ = ctx.save_image(blob, name, lang, f"{split}-{stem}")
+                ctx.emit(
+                    name,
+                    {
+                        "id": row_id(name, rel, n),
+                        "source": name,
+                        "language": lang,
+                        "image": rel,
+                        "text": text.strip(),
+                        "boxes": None,
+                        "width": w,
+                        "height": h,
+                    },
+                )
+                n += 1
+
+
+def parse_alto_lines(ctx: Ctx, spec: dict, dest: Path) -> None:
+    """Zip of page images + ALTO XML (same stem): crop every ``TextLine`` box.
+
+    Text = the line's ``String/@CONTENT`` joined by spaces. At most
+    ``lines_per_page`` lines per page, so the cap spreads over many pages/hands.
+    """
+    import xml.etree.ElementTree as ET
+
+    from PIL import Image
+
+    name, lang = spec["name"], spec["language"]
+    cap, per_page = spec.get("cap", 12000), spec.get("lines_per_page", 12)
+    n = 0
+    for zp in sorted(dest.glob("*.zip")):
+        with zipfile.ZipFile(zp) as zf:
+            names = set(zf.namelist())
+            for xml_name in sorted(x for x in names if x.lower().endswith(".xml")):
+                if n >= cap or not ctx.can_spend(8 << 20):
+                    return
+                stem = xml_name.rsplit(".", 1)[0]
+                img_name = next(
+                    (
+                        stem + e
+                        for e in (".jpg", ".jpeg", ".png", ".tif", ".JPG")
+                        if stem + e in names
+                    ),
+                    None,
+                )
+                if img_name is None:
+                    continue
+                try:
+                    root = ET.fromstring(zf.read(xml_name))
+                    page = Image.open(io.BytesIO(zf.read(img_name))).convert("RGB")
+                except Exception:  # noqa: BLE001
+                    continue
+                k = 0
+                for el in root.iter():
+                    if not el.tag.endswith("TextLine") or k >= per_page or n >= cap:
+                        continue
+                    words = [s.get("CONTENT", "") for s in el.iter() if s.tag.endswith("String")]
+                    text = " ".join(w for w in words if w).strip()
+                    try:
+                        x, y = float(el.get("HPOS")), float(el.get("VPOS"))
+                        w, h = float(el.get("WIDTH")), float(el.get("HEIGHT"))
+                    except (TypeError, ValueError):
+                        continue
+                    if len(text) < 3 or w < 2 * h or h < 12:
+                        continue
+                    pad = 0.15 * h
+                    box = (
+                        max(0, x - pad),
+                        max(0, y - pad),
+                        min(page.width, x + w + pad),
+                        min(page.height, y + h + pad),
+                    )
+                    crop = page.crop(tuple(int(v) for v in box))
+                    try:
+                        rel, cw, ch, _ = ctx.save_pil(
+                            crop, name, lang, f"{Path(stem).name}-{el.get('ID', k)}"
+                        )
+                    except OSError:
+                        continue
+                    ctx.emit(
+                        name,
+                        {
+                            "id": row_id(name, rel, n),
+                            "source": name,
+                            "language": lang,
+                            "image": rel,
+                            "text": text[:2000],
+                            "boxes": None,
+                            "width": cw,
+                            "height": ch,
+                        },
+                    )
+                    k += 1
+                    n += 1
 
 
 def parse_icdar2015(ctx: Ctx, spec: dict, dest: Path) -> None:
@@ -1690,6 +1832,202 @@ SOURCES: list[dict] = [
         "text_fields": [],
         "box_fn": rukopys_boxes,
         "lang_field": None,
+    },
+    # ---------------- P2: real handwriting for scripts seen only printed / as letters
+    {
+        "name": "iiit_hw_words_hi",
+        "handler": "urls",
+        "license": "research (IIIT-INDIC-HW-WORDS)",
+        "language": "hi",
+        "urls": [
+            "https://cdn.iiit.ac.in/cdn/ilocr.iiit.ac.in/public/handwritten/phase-0/v0.5/"
+            "hindi/IIIT-INDIC-HW-WORDS-Devanagari/test.zip"
+        ],
+        "parser": parse_iiit_hw_words,
+        "cap": 12000,
+    },
+    {
+        "name": "matan_he_words",
+        "handler": "hf_stream",
+        "repo": "cyttic/matan-hebrew-handwriting-words",
+        "language": "he",
+        "cap": 12000,
+        "splits": ["train"],
+        "license": "other",
+    },
+    # ---------------- P2b: second handwriting sources / new languages (HF search 2026-12-02)
+    {
+        "name": "ja_office_memo",
+        "handler": "hf_stream",
+        "repo": "IngCrowd/japanese-handwriting-office-memo",
+        "language": "ja",
+        "cap": 6000,
+        "splits": ["train"],
+        "text_fields": [],
+        "license": "cc-by-nc-4.0",
+    },
+    {
+        "name": "el_manuscript_lines",
+        "handler": "hf_stream",
+        "repo": "nomikos-project/greek-manuscript-htr",
+        "language": "el",
+        "cap": 6000,
+        "splits": ["train"],
+        "text_fields": ["text"],
+        "license": "other",
+    },
+    {
+        "name": "ru_hw_pages",
+        "handler": "hf_stream",
+        "repo": "rustensai/russian-handwriting-ocr",
+        "language": "ru",
+        "cap": 6000,
+        "splits": ["train", "validation"],
+        "text_fields": [],
+        "license": "not stated",
+    },
+    {
+        "name": "th_hw_textdisjoint",
+        "handler": "hf_stream",
+        "repo": "sivakorn-su/thai-handwriting-textdisjoint-v1",
+        "language": "th",
+        "cap": 6000,
+        "splits": ["train", "test"],
+        "text_fields": ["text"],
+        "license": "apache-2.0",
+    },
+    {
+        "name": "vi_hw_ocr",
+        "handler": "hf_stream",
+        "repo": "manhha2502/Vietnamese_Handwriting_OCR",
+        "language": "vi",
+        "cap": 6000,
+        "splits": ["train", "test"],
+        "text_fields": ["content"],
+        "license": "not stated",
+    },
+    {
+        "name": "uk_hw_pages",
+        "handler": "hf_stream",
+        "repo": "JustQuiteMadMax/ukrainian-handwritten-text-full-pages",
+        "language": "uk",
+        "cap": 6000,
+        "splits": ["train"],
+        "text_fields": ["text"],
+        "license": "cc-by-4.0",
+    },
+    {
+        "name": "da_modern_pages",
+        "handler": "hf_stream",
+        "repo": "RA-Data-Science/modern-danish-handwriting",
+        "language": "da",
+        "cap": 6000,
+        "splits": ["train"],
+        "text_fields": [],
+        "license": "cc-by-4.0",
+    },
+    {
+        "name": "pt_hist_pages",
+        "handler": "hf_stream",
+        "repo": "SSamDav/portuguese-handwriting-16th-19th",
+        "language": "pt",
+        "cap": 6000,
+        "splits": ["train", "val"],
+        "text_fields": [],
+        "license": "cc-by-4.0",
+    },
+    {
+        "name": "es_hist_pages",
+        "handler": "hf_stream",
+        "repo": "Ak137/Handwritten_Historical_Spanish",
+        "language": "es",
+        "cap": 6000,
+        "splits": ["train", "validation", "test"],
+        "text_fields": ["text"],
+        "license": "not stated",
+    },
+    # ---------------- P2c: deep search (+ HTR-United / Zenodo) (HF native-language/org sweep, 2026-12-02)
+    {
+        "name": "he_biblia_lines",
+        "handler": "urls",
+        "license": "cc-by-nc-sa-4.0 (BiblIA, zenodo 5167263)",
+        "language": "he",
+        "urls": ["https://zenodo.org/api/records/5167263/files/BiblIA_dataset.zip/content"],
+        "parser": parse_alto_lines,
+        "cap": 12000,
+        "lines_per_page": 40,
+    },
+    {
+        "name": "de_fhswf_lines",
+        "handler": "hf_stream",
+        "repo": "fhswf/german_handwriting",
+        "language": "de",
+        "cap": 12000,
+        "splits": ["train"],
+        "text_fields": ["text"],
+        "license": "afl-3.0",
+    },
+    {
+        "name": "de_kurrent_xix_lines",
+        "handler": "hf_stream",
+        "repo": "dh-unibe/image-text_kurrent-xix-lines",
+        "language": "de",
+        "cap": 8000,
+        "splits": ["train"],
+        "text_fields": ["text"],
+        "license": "mit",
+    },
+    {
+        "name": "ar_khatt_lines",
+        "handler": "hf_stream",
+        "repo": "Teklia/KHATT_v1.0",
+        "language": "ar",
+        "cap": 12000,
+        "splits": ["train", "validation", "test"],
+        "text_fields": ["text"],
+        "license": "research-only",
+    },
+    {
+        "name": "catmus_modern_hw",
+        "handler": "hf_stream",
+        "repo": "CATMuS/modern",
+        "cap": 8000,
+        "splits": ["train", "validation", "test"],
+        "text_fields": ["text"],
+        "license": "cc-by-4.0",
+        "lang_field": "language",
+        "image_field": "im",
+        "where": {"writing_type": "handwritten"},
+    },
+    {
+        "name": "sv_riksarkivet_police_lines",
+        "handler": "hf_stream",
+        "repo": "Riksarkivet/goteborgs_poliskammare_fore_1900_lines",
+        "language": "sv",
+        "cap": 12000,
+        "splits": ["train"],
+        "text_fields": ["transcription"],
+        "license": "not stated",
+    },
+    {
+        "name": "sv_riksarkivet_svea_lines",
+        "handler": "hf_stream",
+        "repo": "Riksarkivet/svea_hovratt_lines",
+        "language": "sv",
+        "cap": 6000,
+        "splits": ["train"],
+        "text_fields": ["transcription"],
+        "license": "not stated",
+    },
+    {
+        "name": "nl_voc_lines",
+        "handler": "hf_stream",
+        "repo": "rjadr/VOC_HTR",
+        "language": "nl",
+        "cap": 12000,
+        "splits": ["train"],
+        "text_fields": ["text"],
+        "license": "cc-by-4.0 (VOC GT, zenodo 6414086)",
     },
     # ---------------- mega-set subsets ------------------------------------- #
     {

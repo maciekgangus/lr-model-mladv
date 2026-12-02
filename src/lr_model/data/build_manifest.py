@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 import sys
 import unicodedata
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -86,7 +86,16 @@ LANG_SCRIPTS: dict[str, set[str]] = {
 # Sources whose per-row language label is unreliable -> excluded entirely.
 # pl_pages (brezgis/samogita-records): Lithuanian parish registers written in
 # Russian, Lithuanian *or* Polish (dataset card: language [ru, lt, pl]).
-DROP_SOURCES = {"pl_pages"}
+# Re-uploads of a dataset already present under another source name (100 % /
+# subset transcription overlap, found by :func:`cross_source_overlap`): keeping
+# them would leak the same images across splits and fake a second source.
+#   ar_khatt_lines = khatt_lines (KHATT), de_fhswf_lines = de_lines (fhswf),
+#   th_hw_textdisjoint is a re-split of thai_lines; ru_hw_pages (no transcripts)
+#   contains HWR200 page photos (identical normalised image hashes + dimensions).
+DUPLICATE_SOURCES = {"ar_khatt_lines", "de_fhswf_lines", "th_hw_textdisjoint", "ru_hw_pages"}
+DROP_SOURCES = {"pl_pages"} | DUPLICATE_SOURCES
+OVERLAP_MIN_CHARS = 12  # shorter transcriptions (single words) collide by chance
+OVERLAP_MAX_FRAC = 0.2  # flag a source pair sharing more than this fraction of texts
 
 # (source, dominant script of the transcription) -> corrected language.
 # hi_lines (hari31416/hindi-english-line-ocr) mixes English lines in (~24 %).
@@ -178,6 +187,37 @@ def iter_row_files() -> list[Path]:
     return sorted(ROWS_DIR.glob("*.jsonl"))
 
 
+def _norm_text(text: str | None) -> str:
+    return "".join(ch for ch in (text or "").lower() if ch.isalnum())
+
+
+def cross_source_overlap(rows: list[dict]) -> list[tuple[str, str, str, float]]:
+    """Same-language source pairs that share many transcriptions.
+
+    Returns ``(language, source_a, source_b, frac)`` where ``frac`` is the
+    shared-text count over the smaller source's distinct texts, for pairs above
+    :data:`OVERLAP_MAX_FRAC` - almost always the same dataset uploaded twice.
+    """
+    texts: dict[tuple[str, str], set[str]] = defaultdict(set)
+    for r in rows:
+        t = _norm_text(r.get("text"))
+        if len(t) >= OVERLAP_MIN_CHARS and not r["source"].startswith("augmented"):
+            texts[(r["language"], r["source"])].add(t)
+    by_lang: dict[str, list[str]] = defaultdict(list)
+    for lang, src in texts:
+        by_lang[lang].append(src)
+    out = []
+    for lang, srcs in sorted(by_lang.items()):
+        srcs.sort()
+        for i, a in enumerate(srcs):
+            for b in srcs[i + 1 :]:
+                ta, tb = texts[(lang, a)], texts[(lang, b)]
+                frac = len(ta & tb) / min(len(ta), len(tb))
+                if frac > OVERLAP_MAX_FRAC:
+                    out.append((lang, a, b, round(frac, 3)))
+    return out
+
+
 def build_manifest(*, check_images: bool = True, verbose: bool = True) -> dict:
     """Merge rows/*.jsonl into manifest.jsonl. Returns summary stats."""
     rows: list[dict] = []
@@ -219,6 +259,12 @@ def build_manifest(*, check_images: bool = True, verbose: bool = True) -> dict:
             continue
         kept.append(row)
     kept, clean_stats = clean_rows(kept)
+    overlaps = cross_source_overlap(kept)
+    if overlaps:
+        raise ValueError(
+            "sources share transcriptions (duplicate datasets?) - add one of each pair "
+            f"to DUPLICATE_SOURCES: {overlaps}"
+        )
     kept.sort(key=lambda r: (r["source"], r["language"], r["id"]))
     PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
     with open(MANIFEST_PATH, "w", encoding="utf-8") as fh:

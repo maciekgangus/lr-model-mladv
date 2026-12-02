@@ -6,13 +6,15 @@ Torch models (all wrapped in :class:`Normalized`, which takes uint8 images
 * ``baseline_cnn`` — model A, depthwise "choinka" CNN (from scratch),
 * ``hgnetv2`` — model B stand-in: PP-HGNetV2 (the backbone family of
   PaddleOCR PP-OCRv5 detection) from timm, ImageNet-SSLD pretrained,
+* ``metric`` — embedding + cosine prototypes (:mod:`lr_model.models.metric`),
+  trained with :mod:`lr_model.train.train_metric`; ``backbone`` = timm name or ``donut``,
 * ``mobilevit`` — model C, light transformer (MobileViTv2, timm). EfficientFormer
   was dropped: timm's implementation has attention biases fixed to 224px input.
 """
 
 from __future__ import annotations
 
-TORCH_MODELS = ("baseline_cnn", "hgnetv2", "mobilevit")
+TORCH_MODELS = ("baseline_cnn", "hgnetv2", "mobilevit", "metric")
 
 TIMM_NAMES = {
     "hgnetv2": "hgnetv2_b4.ssld_stage2_ft_in1k",
@@ -56,6 +58,16 @@ def build_model(cfg: dict):
             num_classes=num_classes,
             width_mult=cfg.get("width_mult", 1.0),
             dropout=cfg.get("dropout", 0.3),
+        )
+    elif name == "metric":
+        from lr_model.models.metric import MetricNet
+
+        net = MetricNet(
+            num_classes=num_classes,
+            backbone=cfg.get("backbone", "hgnetv2_b4.ssld_stage2_ft_in1k"),
+            pretrained=cfg.get("pretrained", True),
+            emb_dim=cfg.get("emb_dim", 128),
+            scale=cfg.get("scale", 30.0),
         )
     else:
         try:

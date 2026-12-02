@@ -153,9 +153,99 @@ identical to round 1, and 0 augmented rows have an eval parent.
 - Stopped after this one round, as fixed beforehand, so the holdout does not
   become a dev set.
 
-**Bottom line.** All models are far above chance in-source. Cross-source, B
-beats chance overall (balanced 0.29 vs 0.0625) and clearly so for vi and da.
-It is at or below chance for hi and he, whose test sources come in a format
-the training data never shows. Use `experiments/hgnetv2_b4_fmt` (or `_hw`, which
-is equal within noise) and read any number from in-source test as dataset
-identification, not language ID.
+**Baselines on this holdout.** 1/16 is too generous a reference: a constant
+"always `vi`" predictor gets balanced acc **0.25** (it is right on all 7028
+vi rows) and {da, hi, he, vi} macro-F1 **0.151** (vi F1 0.60, others 0).
+Measured with these, from `eval_holdout.json`:
+
+| | A r1 | A r2 | B r1 | B r2 | C r1 | always-vi |
+|---|---|---|---|---|---|---|
+| balanced holdout acc | 0.237 | 0.132 | 0.283 | **0.294** | 0.248 | 0.25 |
+| macro-F1 over {da, hi, he, vi} | 0.243 | 0.127 | 0.246 | **0.287** | 0.243 | 0.151 |
+| `vi` precision | 0.52 | 0.33 | 0.54 | 0.55 | 0.50 | 0.43 |
+
+`vi` precision of ~0.55 shows `vi` working as a catch-all: hi/he handwriting
+lands there. The cleanest cross-source evidence is `da_diem`: B r2 predicts
+`da` for 206 of 975 pages against ~61 expected by chance, with no catch-all
+involved.
+
+**Bottom line.**
+- In-source, every model is far above chance (~99.9 % test acc), but that
+  number mostly identifies the dataset.
+- Cross-source, the gain is modest. B r2 is the best model (macro-F1₄ 0.287
+  vs 0.151 for always-vi), driven by da and by vi recall, with vi partly
+  inflated by the catch-all.
+- hi/he fail because training has no handwritten Devanagari and no
+  handwritten Hebrew line.
+- Use `experiments/hgnetv2_b4_fmt`.
+- C round 2 (`mobilevit_v2_fmt`) was still training when this was written.
+  Its reports land in `experiments/mobilevit_v2_fmt/eval_{test,holdout}.md`.
+
+### Round 3: synthetic handwriting lines (`scripts/run_synth_lines.py`)
+
+Tatoeba sentences rendered with handwriting fonts on random paper, 3000 per
+language, train-only. **No gain**: B r3 balanced 0.266 / mF1₄ 0.241, and
+baseline r3 0.283 / 0.255. hi/he still land in `vi`. The model separates
+renders from real ink, so the rows are disabled
+(`data/processed/rows_disabled/augmented_synth.jsonl`).
+
+### Round 4: real hi/he handwriting + metric learning
+
+New real sources: `iiit_hw_words_hi` (IIIT-INDIC-HW-WORDS Devanagari, 12 k) and
+`matan_he_words` (12 k Hebrew words). Format aug was regenerated, synth was
+off, and the holdout is the same as in round 1. Leak check: no augmented row
+has an eval parent.
+
+The metric models (`lr_model.models.metric`, `lr_model.train.train_metric`)
+work as follows:
+- **Classifier:** an L2-normalised 128-d embedding, with ArcFace cosine
+  prototypes (margin 0.2) as the classifier.
+- **Contrastive loss:** a supervised-contrastive term whose positives are
+  *the same language from a different source*.
+- **Batches:** P languages × K samples, round-robin over sources.
+- **Backbones:** `hgnetv2_b4` (ImageNet) or the **Donut Swin encoder**, which
+  is OCR-pretrained.
+
+| holdout recall | da | hi | he | vi | balanced | mF1₄ |
+|---|---|---|---|---|---|---|
+| B r2 (prev. best) | 0.211 | 0.046 | 0.045 | 0.875 | 0.294 | 0.287 |
+| baseline_cnn r4 | 0.002 | 0.029 | 0.045 | 0.566 | 0.160 | 0.147 |
+| hgnetv2_b4 r4 | 0.190 | 0.160 | 0.045 | 0.850 | 0.311 | 0.322 |
+| metric_hgnetv2 (r4 data) | 0.012 | 0.201 | 0.022 | 0.840 | 0.269 | 0.263 |
+| **metric_donut (r4 data)** | **0.348** | **0.338** | **0.117** | **0.986** | **0.447** | **0.500** |
+| chance / always-vi | 0.0625 | 0.0625 | 0.0625 | — | 0.25 | 0.151 |
+
+- **Real data:** real handwritten Devanagari lifts hi from ~0.05 to 0.16–0.20
+  on both hgnet heads.
+- **Donut:** the OCR-pretrained encoder is the first model with every holdout
+  language above chance, including he.
+- **Caveat on Donut's `eval_test.json`:** it was evaluated after the round-5
+  re-split, so its test file contains sources and languages it never saw.
+  Its in-source accuracy on its own sources is ≈0.99. Only its holdout numbers
+  are comparable.
+
+### Round 5: deep dataset search, duplicate sources removed
+
+The sweep covered HF (native-language queries plus archive organisations),
+the HTR-United catalogue and Zenodo. Added:
+- **he:** `he_biblia_lines` (ALTO line crops, new `parse_alto_lines`).
+- **de:** `de_kurrent_xix_lines`.
+- **fr/de/en:** `catmus_modern_hw` (CATMuS/modern, `writing_type=handwritten`).
+- **Pages:** `da_modern_pages`, `uk_hw_pages`, `pt_hist_pages`, `es_hist_pages`.
+- **vi:** `vi_hw_ocr`.
+- **el, ja:** `el_manuscript_lines`, `ja_office_memo`.
+- **New languages:** sv (two Riksarkivet sets) and nl (`nl_voc_lines`).
+
+Four downloads were **re-uploads of sources we already had**:
+- `ar_khatt_lines` = `khatt_lines`;
+- `de_fhswf_lines` = `de_lines`;
+- `th_hw_textdisjoint` ⊂ `thai_lines`;
+- `ru_hw_pages` contains HWR200 photos (same normalised image hashes and
+  dimensions).
+
+They are in `DUPLICATE_SOURCES`. `build_manifest` now raises when two
+same-language sources share more than 20 % of their transcriptions. Keeping
+them would have leaked images across splits and posed as second sources.
+
+Polish still has no real handwriting source. Also missing: it, cs, sk, hu, ro,
+tr, fi, lt, bg.

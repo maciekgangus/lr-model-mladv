@@ -123,6 +123,7 @@ _FILENAME_SCRIPT_HINTS: list[tuple[str, list[str]]] = [
     ("badscript", ["latin", "cyrillic"]),
     ("neucha", ["latin", "cyrillic"]),
     ("amatic", ["latin", "cyrillic", "greek"]),
+    ("mynerve", ["greek", "latin"]),
     ("amiri", ["arabic", "latin"]),
     ("arefruqaa", ["arabic", "latin"]),
     ("harmattan", ["arabic", "latin"]),

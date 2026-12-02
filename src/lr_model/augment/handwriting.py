@@ -81,7 +81,8 @@ def _render_whole_line(
     )
     arr = np.asarray(canvas, dtype=np.float32) / 255.0
     if style.slant:
-        shear = np.float32([[1, style.slant], [0, 1]])
+        # 2x3 affine; shift by -slant*H/2 so the sheared line stays centred
+        shear = np.float32([[1, style.slant, -style.slant * H / 2], [0, 1, 0]])
         arr = cv2.warpAffine(arr, shear, (W, H), borderValue=0)
     return arr
 

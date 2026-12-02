@@ -1,12 +1,59 @@
 {
-  "Amiri-Regular.ttf": ["arabic", "latin"],
-  "ArefRuqaa-Regular.ttf": ["arabic", "latin"],
-  "Caveat-wght.ttf": ["latin", "cyrillic", "greek", "vietnamese"],
-  "Charmonman-Regular.ttf": ["thai", "latin"],
-  "Kalam-Regular.ttf": ["latin", "devanagari"],
-  "KleeOne-Regular.ttf": ["japanese", "han", "latin"],
-  "MaShanZheng-Regular.ttf": ["han", "latin"],
-  "MarckScript-Regular.ttf": ["latin", "cyrillic"],
-  "NanumBrushScript-Regular.ttf": ["hangul", "latin"],
-  "NotoSansHebrew-wdth-wght.ttf": ["hebrew", "latin"]
+  "AmaticSC-Bold.ttf": [
+    "hebrew",
+    "latin",
+    "cyrillic"
+  ],
+  "AmaticSC-Regular.ttf": [
+    "hebrew",
+    "latin",
+    "cyrillic"
+  ],
+  "Amiri-Regular.ttf": [
+    "arabic",
+    "latin"
+  ],
+  "ArefRuqaa-Regular.ttf": [
+    "arabic",
+    "latin"
+  ],
+  "Caveat-wght.ttf": [
+    "latin",
+    "cyrillic",
+    "greek",
+    "vietnamese"
+  ],
+  "Charmonman-Regular.ttf": [
+    "thai",
+    "latin"
+  ],
+  "Kalam-Regular.ttf": [
+    "latin",
+    "devanagari"
+  ],
+  "KleeOne-Regular.ttf": [
+    "japanese",
+    "han",
+    "latin"
+  ],
+  "MaShanZheng-Regular.ttf": [
+    "han",
+    "latin"
+  ],
+  "MarckScript-Regular.ttf": [
+    "latin",
+    "cyrillic"
+  ],
+  "Mynerve-Regular.ttf": [
+    "greek",
+    "latin"
+  ],
+  "NanumBrushScript-Regular.ttf": [
+    "hangul",
+    "latin"
+  ],
+  "NotoSansHebrew-wdth-wght.ttf": [
+    "hebrew",
+    "latin"
+  ]
 }
