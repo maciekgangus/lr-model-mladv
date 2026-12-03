@@ -280,3 +280,73 @@ Holdout recall per language (same holdout as rounds 1–4):
 
 **metric_donut (r4 data) stays the reference
 model**.
+
+### Round 6: two data errors fixed, wider holdout, background swap
+
+**Errors found:**
+- **The hi holdout was Gujarati.** `parse_indic_wild` read every tar shard of
+  IIIT-INDIC-HW-WILD in sorted order, so all 8000 "hi" holdout rows came from
+  `gujarati.tar`. Every hi holdout number in rounds 1–5 is invalid. The parser
+  now keeps only `images/hindi` members named `hin_*`.
+- **`hi_lines` is rendered printed text, not handwriting.** It is dropped
+  (`NOT_HANDWRITING_SOURCES`).
+- **Download parser slowdown:** the disk-usage cache was stamped before the
+  scan. On network storage the scan outlasted the 5 s TTL, so every saved image
+  rescanned the whole disk. The cache is now stamped after the scan.
+
+**Leak guards added:**
+- The manifest drops augmentations whose parent row was dropped.
+- `splits` keeps a derived row only if every parent is a train row.
+- A leak check verified that the unchanged holdout sources are identical
+  to round 1, that the hi holdout is all `hin_*`, and that no image is shared
+  between train and the eval splits.
+
+**Wider holdout.** It now covers 9 languages:
+
+| Holdout source | Languages |
+|---|---|
+| `da_diem` | da |
+| `vi_lines` | vi |
+| `ivrit_ai_he` | he |
+| `indic_hw_wild_hi` (fixed) | hi |
+| `catmus_modern_hw` | fr, de, en |
+| `sv_riksarkivet_svea_lines` | sv |
+| `uk_hw_pages` | uk |
+
+`pt_hist_pages` and `es_hist_pages` are excluded from training.
+
+**Background swap** (`augment/bgswap.py`, `train.bg_swap_p: 0.5`):
+- cuts the ink out with a soft mask;
+- composites it onto a shared pool of text-free backgrounds from all 29 train
+  sources (`scripts/build_bg_pool.py`, 3991 images) or synthetic paper;
+- adds photo effects.
+
+#### Results: Donut, 3 seeds per variant
+
+Report: `scripts/holdout_report.py`.
+
+| Variant | balanced (mean ± sd) | mF1 | hi | da | sv | uk |
+|---|---|---|---|---|---|---|
+| no swap (seeds 42/7/13) | 0.348 ± 0.033 | 0.389 | 0.21 | 0.35 | 0.69 | 0.75 |
+| **bg swap** (seeds 42/7/13) | **0.379 ± 0.045** | **0.432** | **0.57** | 0.44 | 0.54 | 0.78 |
+
+**What the swap changes:**
+- **hi improves in every seed**, from 0.13–0.28 to 0.53–0.64. Without the swap,
+  Hindi phone photos go to he and ja.
+- **Overall it gains about +0.03 balanced and +0.04 mF1.** That is
+  run-to-run-noise sized. sv gets worse.
+
+**What fails in every variant:**
+- **Latin-script languages from an unseen source.** CATMuS fr/de/en score
+  0.00–0.09. Most CATMuS lines go to et: `et_lines` is the largest historical
+  Latin-script source, so the model learns "archival Latin handwriting = et".
+- **he holdout:** 223 lines, ≤0.10.
+
+**Re-evaluation of older checkpoints on the fixed holdout:**
+- metric_donut (round-4 data) gets **hi 0.67** but en/fr/de 0.02–0.11.
+- Round-5 checkpoints trained on CATMuS, Svea and `uk_hw_pages`, so their
+  scores on those sources are contaminated.
+
+**Conclusion.** A pure vision model with one or two sources per language
+separates scripts but not same-script languages; to tell those apart it has to
+read the words.

@@ -143,6 +143,8 @@ def build_datasets(cfg: TrainConfig, splits=("train", "val"), langs: list[str] |
             train=(name == "train" and cfg.train.get("augment", True)),
             cache_dir=cache_dir,
             page_mode=page_mode,
+            bg_swap_p=cfg.train.get("bg_swap_p", 0.0),
+            bg_dir=resolve_dir(cfg.data.get("bg_dir", "data/processed/backgrounds")),
         )
     return out
 

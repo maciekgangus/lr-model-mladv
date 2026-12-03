@@ -93,13 +93,16 @@ LANG_SCRIPTS: dict[str, set[str]] = {
 #   th_hw_textdisjoint is a re-split of thai_lines; ru_hw_pages (no transcripts)
 #   contains HWR200 page photos (identical normalised image hashes + dimensions).
 DUPLICATE_SOURCES = {"ar_khatt_lines", "de_fhswf_lines", "th_hw_textdisjoint", "ru_hw_pages"}
-DROP_SOURCES = {"pl_pages"} | DUPLICATE_SOURCES
+# Not handwriting: hi_lines (hari31416/hindi-english-line-ocr) is rendered
+# *printed* text (Devanagari + English lines) - a "printed = hi" shortcut.
+NOT_HANDWRITING_SOURCES = {"hi_lines"}
+DROP_SOURCES = {"pl_pages"} | DUPLICATE_SOURCES | NOT_HANDWRITING_SOURCES
 OVERLAP_MIN_CHARS = 12  # shorter transcriptions (single words) collide by chance
 OVERLAP_MAX_FRAC = 0.2  # flag a source pair sharing more than this fraction of texts
 
 # (source, dominant script of the transcription) -> corrected language.
-# hi_lines (hari31416/hindi-english-line-ocr) mixes English lines in (~24 %).
-RELABEL_BY_SCRIPT = {("hi_lines", "LATIN"): "en"}
+# Mixed-language sources go here; empty since hi_lines (printed) was dropped.
+RELABEL_BY_SCRIPT: dict[tuple[str, str], str] = {}
 
 
 def dominant_script(text: str) -> str | None:
@@ -139,6 +142,21 @@ def clean_rows(rows: list[dict]) -> tuple[list[dict], Counter]:
                     continue
         kept.append(row)
     return kept, stats
+
+
+def drop_orphans(rows: list[dict]) -> tuple[list[dict], int]:
+    """Drop derived rows (``parent_id`` str or list) whose parent is not in ``rows``.
+
+    Augmentations of a dropped source would otherwise keep its look in train.
+    """
+    ids = {r["id"] for r in rows}
+
+    def parents(r):
+        pid = r.get("parent_id")
+        return pid if isinstance(pid, list) else [pid] if pid else []
+
+    kept = [r for r in rows if all(q in ids for q in parents(r))]
+    return kept, len(rows) - len(kept)
 
 
 def validate_row(row: dict, *, check_image: bool = True) -> list[str]:
@@ -259,6 +277,9 @@ def build_manifest(*, check_images: bool = True, verbose: bool = True) -> dict:
             continue
         kept.append(row)
     kept, clean_stats = clean_rows(kept)
+    kept, n_orphans = drop_orphans(kept)
+    if n_orphans:
+        clean_stats["drop_orphan_augmentation"] = n_orphans
     overlaps = cross_source_overlap(kept)
     if overlaps:
         raise ValueError(

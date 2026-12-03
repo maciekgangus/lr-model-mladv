@@ -47,6 +47,16 @@ TEST_SOURCE_HINTS = (
 TRAIN_ONLY_PREFIX = "augmented"
 
 SPLIT_NAMES = ("train", "val", "test")
+# Holdout rows whose transcription has fewer letters than this are not scored:
+# catalogue labels, names and shelf marks ("FRA ANGELICO", "301. VIII. 1-16")
+# carry no language. Rows without a transcription are kept.
+HOLDOUT_MIN_LETTERS = 15
+
+
+def has_language_content(row: dict, min_letters: int = HOLDOUT_MIN_LETTERS) -> bool:
+    """True if the row has no transcription or one with >= ``min_letters`` letters."""
+    text = row.get("text")
+    return not text or sum(ch.isalpha() for ch in text) >= min_letters
 
 
 def load_manifest(path: str | Path = MANIFEST_PATH) -> list[dict]:
@@ -101,7 +111,7 @@ def build_splits(
         splits["holdout"] = []
     for source, srows in sorted(by_source.items()):
         if source in holdout:
-            splits["holdout"].extend(srows)
+            splits["holdout"].extend(r for r in srows if has_language_content(r))
             continue
         if is_test_source(source):
             splits["test"].extend(srows)
@@ -127,6 +137,20 @@ def build_splits(
                 n_val += len(g)
             else:
                 splits["train"].extend(g)
+
+    # a derived row whose parent landed in val/test/holdout would leak that
+    # image into train; keep derived rows only if every parent is a train row
+    train_ids = {r["id"] for r in splits["train"] if not is_train_only_source(r["source"])}
+
+    def _parents(r: dict) -> list[str]:
+        pid = r.get("parent_id")
+        return pid if isinstance(pid, list) else [pid] if pid else []
+
+    splits["train"] = [
+        r
+        for r in splits["train"]
+        if not is_train_only_source(r["source"]) or all(q in train_ids for q in _parents(r))
+    ]
 
     if max_per_lang_train:
         # cap real rows only; derived (train-only) rows are added on top, so

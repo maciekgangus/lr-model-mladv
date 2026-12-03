@@ -71,7 +71,9 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
     crop + fold + letterbox). If ``cache_dir`` holds a pre-rendered JPEG for a
     row (``lr_model.data.cache``) it is used instead. Rows whose language is
     not in ``langs`` are dropped (an unknown label would crash the loss).
-    Normalisation is done on the GPU inside the model.
+    Normalisation is done on the GPU inside the model. With ``bg_swap_p`` > 0
+    (train only) that share of samples gets its ink composited onto a random
+    background (:mod:`lr_model.augment.bgswap`, pool in ``bg_dir``).
     """
 
     def __init__(
@@ -83,6 +85,8 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         train: bool = False,
         cache_dir: str | Path | None = None,
         page_mode: str = "full",
+        bg_swap_p: float = 0.0,
+        bg_dir: str | Path | None = None,
     ) -> None:
         require_torch()
         self.langs = label_map(langs)
@@ -93,6 +97,9 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         self.train = train
         self.cache_dir = Path(cache_dir) if cache_dir else None
         self.page_mode = page_mode
+        self.bg_swap_p = bg_swap_p if train else 0.0
+        self.bg_dir = bg_dir
+        self._pool = None  # BackgroundPool, opened lazily in each worker
 
     def __len__(self) -> int:
         return len(self.rows)
@@ -117,7 +124,14 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         row = self.rows[idx]
         img = self._load(row)
         if self.train:
-            img = augment_uint8(img, np.random.default_rng())
+            rng = np.random.default_rng()
+            if self.bg_swap_p and rng.random() < self.bg_swap_p:
+                from lr_model.augment.bgswap import BackgroundPool, swap_background
+
+                if self._pool is None:
+                    self._pool = BackgroundPool(self.bg_dir)
+                img = swap_background(img, self._pool, rng)
+            img = augment_uint8(img, rng)
         tensor = torch.from_numpy(np.ascontiguousarray(img.transpose(2, 0, 1)))
         return tensor, self.langs[row["language"]]
 

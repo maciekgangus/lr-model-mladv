@@ -257,6 +257,7 @@ class Ctx:
         self.downloaded_now = 0
         self._usage_cache = -1
         self._usage_at = 0.0
+        self._usage_ttl = 5.0
 
     # -- state ------------------------------------------------------------- #
     def _load_state(self) -> dict:
@@ -280,7 +281,7 @@ class Ctx:
     def disk_usage(self) -> int:
         # cached: rglob over 100k+ files on every row would be quadratic
         now = time.time()
-        if self._usage_cache >= 0 and now - self._usage_at < 5.0:
+        if self._usage_cache >= 0 and now - self._usage_at < self._usage_ttl:
             return self._usage_cache
         self.downloaded_now = 0  # fresh scan below sees everything written so far
         total = 0
@@ -292,7 +293,10 @@ class Ctx:
                     except OSError:
                         pass
         self._usage_cache = total
-        self._usage_at = now
+        # stamp *after* the scan and keep it for 10x the scan time: on network
+        # storage one scan takes longer than a fixed 5 s TTL, so every call rescanned
+        self._usage_at = time.time()
+        self._usage_ttl = max(5.0, 10 * (self._usage_at - now))
         return total
 
     def can_spend(self, n: int) -> bool:
@@ -1400,15 +1404,23 @@ def parse_indic_wild(ctx: Ctx, spec: dict, dest: Path) -> None:
                         text_by_img[parts[i_img].strip()] = parts[i_txt].strip()
     n = 0
     lang = spec.get("language", "hi")
+    prefix = spec.get("member_prefix", "hin_")
     for tar in sorted(hub.rglob("*.tar")):
         if n >= cap or not ctx.can_spend(1 << 20):
             break
         with tarfile.open(tar, "r:") as t:
             for m in t.getmembers():
-                if n >= cap or not ctx.can_spend(1 << 20):
+                if n >= cap:
                     break
                 if not m.isfile() or not m.name.lower().endswith((".jpg", ".png", ".jpeg")):
                     continue
+                # shards hold one script each (hin_, guj_, kan_ ...); keep only ours
+                if not m.name.rsplit("/", 1)[-1].startswith(prefix):
+                    continue
+                # budget check only for members we save (a disk scan per skipped
+                # member made foreign shards take hours on network storage)
+                if not ctx.can_spend(1 << 20):
+                    break
                 key = m.name.lstrip("./")
                 blob = t.extractfile(m).read()
                 stem = m.name.rsplit("/", 1)[-1].rsplit(".", 1)[0]
@@ -2138,8 +2150,9 @@ SOURCES: list[dict] = [
         "cap": 8000,
         "parser": parse_indic_wild,
         "max_bytes": 2_500_000_000,
-        "patterns": [r".*\.csv$", r"images/hindi/.*", r"images/.*\.tar$"],
+        "patterns": [r".*\.csv$", r"images/hindi/.*"],
         "language": "hi",
+        "member_prefix": "hin_",
     },
     # ---------------- direct URL archives ---------------------------------- #
     {
