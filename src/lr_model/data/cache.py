@@ -28,8 +28,9 @@ CACHE_ROOT = PROCESSED_DIR / "cache"
 JPEG_QUALITY = 93
 
 
-def cache_dir_for(size: int, root: Path = CACHE_ROOT) -> Path:
-    return root / f"s{size}"
+def cache_dir_for(size: int, page_mode: str = "full", root: Path = CACHE_ROOT) -> Path:
+    """Cache directory for one preprocessing setting (``s384``, ``s384_block``)."""
+    return root / (f"s{size}" if page_mode == "full" else f"s{size}_{page_mode}")
 
 
 def cache_path(row: dict, cache_dir: Path) -> Path:
@@ -37,12 +38,12 @@ def cache_path(row: dict, cache_dir: Path) -> Path:
     return cache_dir / h[:2] / f"{h}.jpg"
 
 
-def _work(args: tuple[dict, str, int]) -> int:
-    row, cache_dir, size = args
+def _work(args: tuple[dict, str, int, str]) -> int:
+    row, cache_dir, size, page_mode = args
     out = cache_path(row, Path(cache_dir))
     if out.exists():
         return 0
-    img = preprocess_row(row, PROCESSED_DIR, size)
+    img = preprocess_row(row, PROCESSED_DIR, size, page_mode)
     if img is None:
         return 2
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -54,15 +55,19 @@ def _work(args: tuple[dict, str, int]) -> int:
     return 1
 
 
-def build_cache(rows: list[dict], size: int, workers: int | None = None) -> dict:
-    cache_dir = cache_dir_for(size)
+def build_cache(
+    rows: list[dict], size: int, workers: int | None = None, page_mode: str = "full"
+) -> dict:
+    cache_dir = cache_dir_for(size, page_mode)
     cache_dir.mkdir(parents=True, exist_ok=True)
     workers = workers or os.cpu_count() or 4
     counts = {"skipped": 0, "written": 0, "unreadable": 0}
     names = {0: "skipped", 1: "written", 2: "unreadable"}
     t0 = time.time()
     with Pool(workers) as pool:
-        it = pool.imap_unordered(_work, ((r, str(cache_dir), size) for r in rows), chunksize=64)
+        it = pool.imap_unordered(
+            _work, ((r, str(cache_dir), size, page_mode) for r in rows), chunksize=64
+        )
         for i, code in enumerate(it, 1):
             counts[names[code]] += 1
             if i % 10000 == 0:
@@ -85,6 +90,7 @@ def main(argv: list[str] | None = None) -> int:
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8")) or {}
     data = cfg.get("data", {})
     size = args.size or data.get("image_size", 384)
+    page_mode = data.get("page_mode", "full")
     splits_dir = Path(data.get("splits_dir", "data/processed/splits"))
     if not splits_dir.is_absolute():
         splits_dir = PROCESSED_DIR.parents[1] / splits_dir
@@ -93,8 +99,8 @@ def main(argv: list[str] | None = None) -> int:
         p = splits_dir / f"{name}.jsonl"
         if p.exists():
             rows.extend(load_split(p))
-    print(f"caching {len(rows)} rows at {size}px -> {cache_dir_for(size)}")
-    print(build_cache(rows, size, args.workers))
+    print(f"caching {len(rows)} rows at {size}px -> {cache_dir_for(size, page_mode)}")
+    print(build_cache(rows, size, args.workers, page_mode))
     return 0
 
 

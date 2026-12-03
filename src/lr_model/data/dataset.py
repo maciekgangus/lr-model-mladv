@@ -82,6 +82,7 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         langs: list[str] | None = None,
         train: bool = False,
         cache_dir: str | Path | None = None,
+        page_mode: str = "full",
     ) -> None:
         require_torch()
         self.langs = label_map(langs)
@@ -91,6 +92,7 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         self.image_size = image_size
         self.train = train
         self.cache_dir = Path(cache_dir) if cache_dir else None
+        self.page_mode = page_mode
 
     def __len__(self) -> int:
         return len(self.rows)
@@ -106,7 +108,7 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
             img = cv2.imread(str(p), cv2.IMREAD_COLOR)
             if img is not None and img.shape[0] == self.image_size:
                 return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-        img = preprocess_row(row, self.root, self.image_size)
+        img = preprocess_row(row, self.root, self.image_size, self.page_mode)
         if img is None:  # unreadable image -> grey placeholder, keep training alive
             img = np.full((self.image_size, self.image_size, 3), 127, np.uint8)
         return img

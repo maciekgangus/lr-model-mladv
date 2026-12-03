@@ -249,3 +249,34 @@ them would have leaked images across splits and posed as second sources.
 
 Polish still has no real handwriting source. Also missing: it, cs, sk, hu, ro,
 tr, fi, lt, bg.
+
+#### Round 5 results: the new sources made cross-source accuracy worse
+
+Holdout recall per language (same holdout as rounds 1–4):
+
+| Model | da | hi | he | vi | balanced | mF1₄ |
+|---|---|---|---|---|---|---|
+| metric_donut (r4 data) | 0.348 | 0.338 | 0.117 | 0.986 | **0.447** | **0.500** |
+| hgnet r5 | 0.033 | 0.041 | 0.0 | 0.975 | 0.262 | 0.240 |
+| metric_hgnet r5 | 0.042 | 0.011 | 0.009 | 0.984 | 0.261 | 0.270 |
+| metric_donut r5 | 0.032 | 0.057 | 0.085 | 0.978 | 0.288 | 0.292 |
+| metric_donut r5, block | 0.013 | 0.047 | 0.081 | 0.976 | 0.279 | 0.281 |
+| metric_hgnet r5, block | 0.043 | 0.004 | 0.004 | 0.988 | 0.260 | 0.252 |
+| hgnet r5, block | 0.165 | 0.059 | 0.036 | 0.980 | 0.310 | 0.303 |
+| metric_donut, r5 splits, r4 sources (`exclude_sources`) | **0.450** | 0.244 | 0.004 | 0.978 | 0.419 | 0.474 |
+
+- **Main failure:** with the round-5 data, every model sends the Danish holdout
+  pages (`da_diem`) to pt. For example, metric_donut r5 does so 940 times out
+  of 975.
+- **Block mode does not fix it.** `page_mode: block` crops each full page to its
+  densest block of text. The Danish crops still go to pt, so the shortcut is
+  the look of old handwriting, not the page layout. The prime suspect is
+  `pt_hist_pages`: it is the only pt source and it is all historical pages.
+- **The new sources cause the drop.** With the same round-5 splits and the 13
+  new sources removed, Donut recovers to 0.419 / 0.474. Danish gets 0.45 recall,
+  and the errors it still makes go to uk. Hebrew falls to 0.004.
+- **The test set no longer tells models apart.** All of them score ≈0.99 on
+  their own sources.
+
+**metric_donut (r4 data) stays the reference
+model**.

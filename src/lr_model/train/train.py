@@ -101,6 +101,23 @@ def resolve_dir(p: str | Path) -> Path:
     return p if p.is_absolute() else REPO_ROOT / p
 
 
+def drop_sources(rows: list[dict], exclude: set[str]) -> list[dict]:
+    """Remove rows from ``exclude`` sources and augmented rows derived from them.
+
+    Augmented rows carry ``parent_id`` (str or list); a row is dropped when any
+    parent belongs to an excluded source in the same split.
+    """
+    if not exclude:
+        return rows
+    bad = {r["id"] for r in rows if r["source"] in exclude}
+
+    def parents(r):
+        pid = r.get("parent_id")
+        return pid if isinstance(pid, list) else [pid] if pid else []
+
+    return [r for r in rows if r["id"] not in bad and not any(q in bad for q in parents(r))]
+
+
 def build_datasets(cfg: TrainConfig, splits=("train", "val"), langs: list[str] | None = None):
     from lr_model.data.build_manifest import TARGET_LANGS
     from lr_model.data.cache import cache_dir_for
@@ -108,11 +125,14 @@ def build_datasets(cfg: TrainConfig, splits=("train", "val"), langs: list[str] |
 
     splits_dir = resolve_dir(cfg.data["splits_dir"])
     size = cfg.data.get("image_size", 384)
-    cache_dir = cache_dir_for(size) if cfg.data.get("use_cache", True) else None
+    page_mode = cfg.data.get("page_mode", "full")
+    cache_dir = cache_dir_for(size, page_mode) if cfg.data.get("use_cache", True) else None
     langs = langs or TARGET_LANGS
     out = {}
     for name in splits:
-        rows = load_split(splits_dir / f"{name}.jsonl")
+        rows = drop_sources(
+            load_split(splits_dir / f"{name}.jsonl"), set(cfg.data.get("exclude_sources", []))
+        )
         cap = cfg.train.get(f"max_{name}_samples")
         if cap:
             rows = rows[:cap]
@@ -122,6 +142,7 @@ def build_datasets(cfg: TrainConfig, splits=("train", "val"), langs: list[str] |
             langs=langs,
             train=(name == "train" and cfg.train.get("augment", True)),
             cache_dir=cache_dir,
+            page_mode=page_mode,
         )
     return out
 

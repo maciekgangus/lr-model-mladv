@@ -10,6 +10,13 @@ One function decides what the model sees, so train/eval/serve can never drift:
 3. letterbox to ``size`` x ``size`` (aspect preserved, padded with the image's
    median colour).
 
+``page_mode="block"`` (config ``data.page_mode``) adds a step before 2: a
+full-page image is replaced by its most ink-dense text block
+(:func:`ink_block`). A whole page shrunk to 384 px shows mostly layout, paper
+and scanner - per-source cues the classifier latches onto - while a block
+keeps the handwriting at ~3-4x the resolution. Deterministic, so train, eval
+and the API see the same crop.
+
 Returns RGB uint8 HxWx3. Normalisation happens inside the model
 (:class:`lr_model.models.build.Normalized`).
 """
@@ -27,6 +34,42 @@ cv2.setNumThreads(0)  # dataloader workers parallelise; avoid thread oversubscri
 FOLD_ASPECT = 2.0  # fold when w/h (or h/w) exceeds this
 MAX_FOLDS = 8
 BOX_MARGIN = 0.15  # relative margin around a word quad crop
+PAGE_MODES = ("full", "block")
+PAGE_MIN_SIDE = 1000  # "page": longest side >= this ...
+PAGE_MAX_ASPECT = 2.0  # ... and not a wide line image (w/h below this)
+BLOCK_W, BLOCK_ASPECT = 0.8, 2.0  # block = 80 % of the page width, 2:1
+
+
+def is_page(img: np.ndarray) -> bool:
+    """True for full-page images (large and not line-shaped)."""
+    h, w = img.shape[:2]
+    return max(h, w) >= PAGE_MIN_SIDE and w / max(h, 1) < PAGE_MAX_ASPECT
+
+
+def ink_block(img: np.ndarray) -> np.ndarray:
+    """Crop of ``img`` (BGR page) covering its densest ink region.
+
+    The window is ``BLOCK_W`` of the width with a ``BLOCK_ASPECT`` : 1 shape;
+    its position maximises the ink pixel count on a 256 px proxy (integral
+    image). Falls back to the centre when the page has (almost) no ink.
+    """
+    h, w = img.shape[:2]
+    bw, bh = int(w * BLOCK_W), min(h, int(w * BLOCK_W / BLOCK_ASPECT))
+    k = 256 / max(h, w)
+    sh, sw = max(1, round(h * k)), max(1, round(w * k))
+    g = cv2.cvtColor(cv2.resize(img, (sw, sh), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+    g = cv2.GaussianBlur(g, (3, 3), 0).astype(np.int16)
+    ink = (np.abs(g - np.median(g)) > 25).astype(np.float64)
+    wh, ww = max(1, round(bh * k)), max(1, round(bw * k))
+    integ = np.pad(ink.cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+    sums = integ[wh:, ww:] - integ[:-wh, ww:] - integ[wh:, :-ww] + integ[:-wh, :-ww]
+    if sums.size == 0 or sums.max() < 0.01 * wh * ww:
+        y0, x0 = (h - bh) // 2, (w - bw) // 2
+    else:
+        yy, xx = np.unravel_index(int(np.argmax(sums)), sums.shape)
+        y0 = min(int(yy / k), h - bh)
+        x0 = min(int(xx / k), w - bw)
+    return img[y0 : y0 + bh, x0 : x0 + bw]
 
 
 def crop_quads(img: np.ndarray, quads: list, margin: float = BOX_MARGIN) -> np.ndarray:
@@ -101,12 +144,18 @@ def load_row_image(row: dict, root: str | Path) -> np.ndarray | None:
     return img
 
 
-def preprocess_bgr(img_bgr: np.ndarray, size: int) -> np.ndarray:
+def preprocess_bgr(img_bgr: np.ndarray, size: int, page_mode: str = "full") -> np.ndarray:
     """BGR image of any size -> model-ready RGB uint8 ``size`` x ``size``."""
+    if page_mode not in PAGE_MODES:
+        raise ValueError(f"page_mode must be one of {PAGE_MODES}, got {page_mode!r}")
+    if page_mode == "block" and is_page(img_bgr):
+        img_bgr = ink_block(img_bgr)
     return cv2.cvtColor(fold_letterbox(img_bgr, size), cv2.COLOR_BGR2RGB)
 
 
-def preprocess_row(row: dict, root: str | Path, size: int) -> np.ndarray | None:
+def preprocess_row(
+    row: dict, root: str | Path, size: int, page_mode: str = "full"
+) -> np.ndarray | None:
     """Manifest row -> model-ready RGB uint8 ``size`` x ``size`` (None if unreadable)."""
     img = load_row_image(row, root)
-    return None if img is None else preprocess_bgr(img, size)
+    return None if img is None else preprocess_bgr(img, size, page_mode)

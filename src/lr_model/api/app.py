@@ -33,6 +33,7 @@ def create_app(model_dir: str | Path | None = None):
     langs = payload["langs"]
     inv = {v: k for k, v in langs.items()}
     size = cfg["data"].get("image_size", 384)
+    page_mode = cfg["data"].get("page_mode", "full")
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model = build_model({**cfg["model"], "pretrained": False}).to(device)
@@ -60,7 +61,7 @@ def create_app(model_dir: str | Path | None = None):
         img = cv2.imdecode(np.frombuffer(blob, np.uint8), cv2.IMREAD_COLOR)
         if img is None:
             raise HTTPException(status_code=400, detail="unreadable image")
-        x = torch.from_numpy(preprocess_bgr(img, size).transpose(2, 0, 1).copy())
+        x = torch.from_numpy(preprocess_bgr(img, size, page_mode).transpose(2, 0, 1).copy())
         with torch.no_grad():
             logits = model(x.unsqueeze(0).to(device))[0].float()
         probs = torch.softmax(logits, 0)
