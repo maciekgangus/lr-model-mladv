@@ -87,6 +87,7 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         page_mode: str = "full",
         bg_swap_p: float = 0.0,
         bg_dir: str | Path | None = None,
+        restyle_p: float = 0.0,
     ) -> None:
         require_torch()
         self.langs = label_map(langs)
@@ -99,6 +100,7 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         self.page_mode = page_mode
         self.bg_swap_p = bg_swap_p if train else 0.0
         self.bg_dir = bg_dir
+        self.restyle_p = restyle_p
         self._pool = None  # BackgroundPool, opened lazily in each worker
 
     def __len__(self) -> int:
@@ -130,7 +132,7 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
 
                 if self._pool is None:
                     self._pool = BackgroundPool(self.bg_dir)
-                img = swap_background(img, self._pool, rng)
+                img = swap_background(img, self._pool, rng, self.restyle_p)
             img = augment_uint8(img, rng)
         tensor = torch.from_numpy(np.ascontiguousarray(img.transpose(2, 0, 1)))
         return tensor, self.langs[row["language"]]

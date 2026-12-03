@@ -8,7 +8,11 @@ Same data pipeline, splits, cache and checkpoint format as
   language's sources, so cross-source positive pairs exist whenever a language
   has more than one source;
 * loss = CE on ArcFace-margin cosine logits + ``supcon_weight`` x
-  :func:`cross_source_supcon` on the embeddings.
+  :func:`cross_source_supcon` on the embeddings;
+* optional ``adv_weight``: a source classifier behind a gradient-reversal layer
+  that guesses the source among the sources of the sample's language (only
+  multi-source languages), so the embedding loses dataset identity but keeps
+  language. Its weight ramps up DANN-style.
 
     .venv/bin/python -m lr_model.train.train_metric --config configs/metric_hgnetv2.yaml
 """
@@ -50,6 +54,41 @@ class LangSourceBatchSampler:
                     pool = srcs[j % len(srcs)]
                     batch.append(pool[self.rng.randrange(len(pool))])
             yield batch
+
+
+class _GradReverse:
+    """Identity forward, gradient times ``-lam`` backward (built lazily on torch)."""
+
+    fn = None
+
+    @classmethod
+    def apply(cls, x, lam):
+        import torch
+
+        if cls.fn is None:
+
+            class _F(torch.autograd.Function):
+                @staticmethod
+                def forward(ctx, x, lam):
+                    ctx.lam = lam
+                    return x.view_as(x)
+
+                @staticmethod
+                def backward(ctx, g):
+                    return -ctx.lam * g, None
+
+            cls.fn = _F
+        return cls.fn.apply(x, lam)
+
+
+def same_language_source_mask(rows: list[dict], label_of: dict, src_ids: dict):
+    """Bool tensor [n_langs, n_sources]: which sources belong to each language."""
+    import torch
+
+    mask = torch.zeros(max(label_of.values()) + 1, len(src_ids), dtype=torch.bool)
+    for r in rows:
+        mask[label_of[r["language"]], src_ids[r["source"]]] = True
+    return mask
 
 
 class _WithIndex:
@@ -128,11 +167,26 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     model = build_model(cfg.model).to(device)
+    # source adversary: guess the source among the sources of the sample's own
+    # language; the reversed gradient strips dataset identity from the embedding
+    w_adv = t.get("adv_weight", 0.0)
+    lang_src = same_language_source_mask(train_ds.rows, langs, src_ids).to(device)
+    multi = lang_src.sum(1) > 1  # languages with more than one source
+    adv_head = torch.nn.Sequential(
+        torch.nn.Linear(model.net.prototypes.shape[1], 256),
+        torch.nn.GELU(),
+        torch.nn.Linear(256, len(src_ids)),
+    ).to(device)
+    print(f"source adversary weight={w_adv}, multi-source languages={int(multi.sum())}", flush=True)
     head_params = list(model.net.proj.parameters()) + [model.net.prototypes]
     head_ids = {id(q) for q in head_params}
     body = [q for q in model.parameters() if id(q) not in head_ids]
     opt = torch.optim.AdamW(
-        [{"params": body, "lr": t["lr"]}, {"params": head_params, "lr": t["lr"] * 10}],
+        [
+            {"params": body, "lr": t["lr"]},
+            {"params": head_params, "lr": t["lr"] * 10},
+            {"params": list(adv_head.parameters()), "lr": t["lr"] * 10},
+        ],
         weight_decay=t.get("weight_decay", 0.05),
     )
     total, warm = steps * t["epochs"], int(steps * t.get("warmup_epochs", 1))
@@ -151,7 +205,8 @@ def main(argv: list[str] | None = None) -> int:
     with (run_dir / "metrics.jsonl").open("w", encoding="utf-8") as mf:
         for epoch in range(t["epochs"]):
             model.train()
-            run_ce = run_sc = 0.0
+            adv_head.train()
+            run_ce = run_sc = run_adv = 0.0
             te = time.time()
             for step, (x, y, idx) in enumerate(train_dl):
                 x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
@@ -162,6 +217,16 @@ def main(argv: list[str] | None = None) -> int:
                 ce = F.cross_entropy(arcface_logits(model.net.cosine(z), y, margin, scale), y)
                 sc = cross_source_supcon(z, y, src, temp)
                 loss = ce + w_sup * sc
+                if w_adv:
+                    prog = (epoch * steps + step) / max(total, 1)
+                    lam = 2.0 / (1.0 + math.exp(-10 * prog)) - 1.0  # DANN ramp 0 -> 1
+                    keep = multi[y]
+                    if keep.any():
+                        logits = adv_head(_GradReverse.apply(z[keep], lam))
+                        logits = logits.masked_fill(~lang_src[y[keep]], -1e4)
+                        adv = F.cross_entropy(logits, src[keep])
+                        loss = loss + w_adv * adv
+                        run_adv += adv.item()
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 opt.step()
@@ -171,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
                 if (step + 1) % max(steps // 10, 1) == 0:
                     print(
                         f"  ep{epoch} {step + 1}/{steps} ce={run_ce / (step + 1):.4f} "
-                        f"supcon={run_sc / (step + 1):.4f} "
+                        f"supcon={run_sc / (step + 1):.4f} adv={run_adv / (step + 1):.4f} "
                         f"{(step + 1) * p * k / (time.time() - te):.0f} img/s",
                         flush=True,
                     )

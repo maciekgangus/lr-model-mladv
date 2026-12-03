@@ -119,16 +119,93 @@ def photo_effects(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     return out
 
 
-def swap_background(img: np.ndarray, pool: BackgroundPool, rng: np.random.Generator) -> np.ndarray:
-    """Composite ``img``'s ink onto a new background (RGB uint8 square in and out)."""
+def elastic_alpha(alpha: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Smooth random displacement of the ink (writer-style jitter, text stays legible)."""
+    h, w = alpha.shape
+    sigma = rng.uniform(6, 12)
+    mag = rng.uniform(1.5, 4.0)
+    dx = cv2.GaussianBlur(rng.uniform(-1, 1, (h, w)).astype(np.float32), (0, 0), sigma)
+    dy = cv2.GaussianBlur(rng.uniform(-1, 1, (h, w)).astype(np.float32), (0, 0), sigma)
+    dx *= mag / (np.abs(dx).max() + 1e-6)
+    dy *= mag / (np.abs(dy).max() + 1e-6)
+    xx, yy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+    return cv2.remap(alpha, xx + dx, yy + dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT)
+
+
+MIN_RESTYLE_RADIUS = 1.5  # px at 384; thinner (page) strokes break up when redrawn
+
+
+def stroke_radius(alpha: np.ndarray) -> float:
+    """Typical half stroke width of the ink in pixels (median distance on the ink core)."""
+    binary = (alpha > 0.5).astype(np.uint8)
+    if not binary.any():
+        return 0.0
+    dist = cv2.distanceTransform(binary, cv2.DIST_L2, 3)
+    core = dist[(dist >= cv2.dilate(dist, np.ones((3, 3), np.uint8))) & (binary > 0)]
+    return float(np.median(core)) if core.size else 0.0
+
+
+def morph_skeleton(binary: np.ndarray, max_iter: int = 20) -> np.ndarray:
+    """Morphological (Lantuejoul) skeleton of a uint8 0/255 mask, core OpenCV only."""
+    k = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
+    skel = np.zeros_like(binary)
+    cur = binary.copy()
+    for _ in range(max_iter):
+        if not cur.any():
+            break
+        opened = cv2.morphologyEx(cur, cv2.MORPH_OPEN, k)
+        skel |= cv2.subtract(cur, opened)
+        cur = cv2.erode(cur, k)
+    return skel
+
+
+def redraw_strokes(alpha: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Skeletonise the ink and redraw it with a random pen width (pen/scanner style removed).
+
+    Returns ``alpha`` unchanged when the skeleton is empty.
+    """
+    binary = (alpha > 0.5).astype(np.uint8) * 255
+    skel = morph_skeleton(binary)
+    if not skel.any():
+        return alpha
+    # new pen relative to the original stroke (page text has 1-px strokes;
+    # a fixed pen would turn it into blobs)
+    dist = cv2.distanceTransform(binary, cv2.DIST_L2, 3)
+    radius = float(np.median(dist[skel > 0])) * rng.uniform(0.6, 1.5)
+    d = max(1, int(round(2 * radius)))
+    pen = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (d, d))
+    out = cv2.dilate(skel, pen).astype(np.float32) / 255.0
+    return cv2.GaussianBlur(out, (0, 0), rng.uniform(0.4, 0.9))  # anti-aliased edges
+
+
+def swap_background(
+    img: np.ndarray,
+    pool: BackgroundPool,
+    rng: np.random.Generator,
+    restyle_p: float = 0.0,
+) -> np.ndarray:
+    """Composite ``img``'s ink onto a new background (RGB uint8 square in and out).
+
+    With probability ``restyle_p`` the ink is also restyled: elastic jitter and
+    a skeleton redraw with a random pen width - only for strokes at least
+    ``MIN_RESTYLE_RADIUS`` thick (line/word crops; page text would break up).
+    """
     alpha = ink_alpha(img)
     if alpha is None:
         return img
+    restyled = (
+        bool(restyle_p) and rng.random() < restyle_p and stroke_radius(alpha) >= MIN_RESTYLE_RADIUS
+    )
+    if restyled:
+        if rng.random() < 0.7:
+            alpha = elastic_alpha(alpha, rng)
+        if rng.random() < 0.7:
+            alpha = redraw_strokes(alpha, rng)
     h, w = img.shape[:2]
     bg = pool.sample(h, rng) if rng.random() < 0.7 else None
     if bg is None:
         bg = paper_background(h, w, rng)
-    if rng.random() < 0.3:  # keep the original ink colours
+    if rng.random() < 0.3 and not restyled:  # keep the original ink colours
         ink = img.astype(np.float32)
     else:
         base = np.array(INKS[int(rng.integers(len(INKS)))], np.float32)
