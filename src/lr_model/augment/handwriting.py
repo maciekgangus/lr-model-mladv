@@ -148,9 +148,11 @@ def render_handwriting_layer(
     style: HandwritingStyle | None = None,
     rng: np.random.Generator | None = None,
     supersample: int = 2,
+    size_frac: float = 0.72,
 ) -> np.ndarray:
     """Render ``text`` as a simulated handwriting line into an RGBA layer
-    of shape (height, width, 4)."""
+    of shape (height, width, 4). The font size starts at ``size_frac`` of the
+    height; lower it for fonts with tall ascenders or descenders."""
     style = style or HandwritingStyle()
     rng = rng or np.random.default_rng(0)
     script = guess_script(text)
@@ -160,7 +162,7 @@ def render_handwriting_layer(
     shaped, kw = shape_text(text, script, lang)
 
     # fit font size to width (whole-line measurement)
-    size = int(H * 0.72)
+    size = int(H * size_frac)
     font = load_font(font_path, size, style.weight_base)
     while size > 6 and font.getlength(shaped) > W * 0.94:
         size = max(6, int(size * 0.95))
