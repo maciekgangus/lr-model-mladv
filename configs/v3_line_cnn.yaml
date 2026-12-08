@@ -1,0 +1,43 @@
+# v3: v2 trained on the line dataset with the extra sources added
+# (lr_model.data.extra_sources: modern Portuguese and real Korean lines).
+# Same model and settings as v2; the splits are rebuilt after adding the sources.
+seed: 42
+run_name: v3_line_cnn
+
+data:
+  root: data/lines_v2
+  splits_dir: data/lines_v2/splits
+  # held out: Latin script with seen siblings (nl), Cyrillic with a seen
+  # sibling (uk vs ru), and a script no seen language uses (th)
+  exclude_languages: [nl, uk, th]
+  image_size: 384
+  line_size: [48, 768]  # the whole line at 48 px height, a 768 px window
+  use_cache: false
+
+model:
+  name: metric
+  backbone: line_cnn
+  pretrained: false
+  emb_dim: 128
+  scale: 30.0
+
+train:
+  epochs: 40
+  steps_per_epoch: 800
+  p_langs: 17          # every seen language in every batch ...
+  k_per_lang: 8        # ... with 8 samples, rotating through its sources
+  lr: 5.0e-4           # backbone; head gets 10x
+  weight_decay: 5.0e-2
+  warmup_epochs: 1
+  margin: 0.2
+  margin_warmup_epochs: 2
+  supcon_weight: 0.5
+  temperature: 0.1
+  augment: true
+  distort_p: 0.7       # stroke width, slant, elastic (lr_model.augment.distort)
+  bg_swap_p: 0.5       # ink onto backgrounds from all sources
+  num_workers: 16
+  batch_size: 128      # eval batch
+  amp: true
+
+wandb: false

@@ -10,7 +10,9 @@ embedding to ignore dataset identity (scanner, paper, resolution).
 
 Backbones: any timm model name (default PP-HGNetV2-B4), or ``donut`` - the Swin
 encoder of Donut (``naver-clova-ix/donut-base``), pre-trained to *read* text in
-synthetic documents (en/zh/ja/ko), i.e. an OCR-pretrained visual encoder.
+synthetic documents (en/zh/ja/ko), i.e. an OCR-pretrained visual encoder, or
+``simple_cnn`` - the conv stack of model A trained from scratch, or ``line_cnn`` - a
+whole text line read as a sequence (needs ``data.line_size``).
 """
 
 from __future__ import annotations
@@ -44,6 +46,16 @@ def build_backbone(name: str, pretrained: bool) -> tuple[nn.Module, int]:
     if name == "donut":
         enc = DonutEncoder(pretrained=pretrained)
         return enc, enc.num_features
+    if name == "line_cnn":  # whole text line read as a sequence (lr_model.models.line_cnn)
+        from lr_model.models.line_cnn import LineCNN
+
+        net = LineCNN()
+        return net, net.num_features
+    if name == "simple_cnn":  # model A's conv stack, from scratch (no pretraining exists)
+        from lr_model.models.baseline_cnn import BaselineCNN
+
+        cnn = BaselineCNN(num_classes=1)
+        return nn.Sequential(cnn.features, cnn.pool, nn.Flatten()), cnn.head.in_features
     import timm
 
     net = timm.create_model(name, pretrained=pretrained, num_classes=0)

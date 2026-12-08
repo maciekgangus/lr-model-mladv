@@ -111,6 +111,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--run-name", default=None)
     ap.add_argument("--epochs", type=int, default=None)
     ap.add_argument("--workers", type=int, default=None)
+    ap.add_argument("--lr", type=float, default=None)
     ap.add_argument("--smoke", action="store_true")
     args = ap.parse_args(argv)
     cfg = TrainConfig.from_yaml(args.config)
@@ -120,6 +121,8 @@ def main(argv: list[str] | None = None) -> int:
         cfg.train["epochs"] = args.epochs
     if args.workers is not None:
         cfg.train["num_workers"] = args.workers
+    if args.lr:
+        cfg.train["lr"] = args.lr
 
     import torch
     import torch.nn.functional as F
@@ -199,6 +202,9 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     margin, scale = t.get("margin", 0.2), model.net.scale
+    # from scratch, a full margin on near-identical initial embeddings can
+    # collapse them; ramp it up linearly over margin_warmup_epochs (0 = off)
+    margin_warm = int(steps * t.get("margin_warmup_epochs", 0))
     w_sup, temp = t.get("supcon_weight", 0.5), t.get("temperature", 0.1)
     use_amp = t.get("amp", True) and device == "cuda"
     best_f1, t0 = -1.0, time.time()
@@ -214,7 +220,9 @@ def main(argv: list[str] | None = None) -> int:
                 with torch.autocast("cuda", dtype=torch.bfloat16, enabled=use_amp):
                     feats = model.net.backbone((x.float() - model.mean) / model.std)
                 z = F.normalize(model.net.proj(feats.float()), dim=1)
-                ce = F.cross_entropy(arcface_logits(model.net.cosine(z), y, margin, scale), y)
+                gstep = epoch * steps + step
+                m = margin * min(1.0, gstep / margin_warm) if margin_warm else margin
+                ce = F.cross_entropy(arcface_logits(model.net.cosine(z), y, m, scale), y)
                 sc = cross_source_supcon(z, y, src, temp)
                 loss = ce + w_sup * sc
                 if w_adv:
