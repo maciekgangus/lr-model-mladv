@@ -34,3 +34,4 @@ assets/fonts/   # fonty do renderu (OFL)
 ```
 
 Dane nie są w repo. Wyniki i czasy treningu: [docs/LOCAL-TRAINING.md](docs/LOCAL-TRAINING.md).
+Model czytający całe linie i ocena na niewidzianych językach: [docs/LINE-MODEL.md](docs/LINE-MODEL.md).

@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 
 from lr_model.data.build_manifest import PROCESSED_DIR, TARGET_LANGS
-from lr_model.data.preprocess import preprocess_row
+from lr_model.data.preprocess import line_canvas, load_row_image, preprocess_bgr, preprocess_row
 
 try:  # torch is in the 'ml' extra
     import torch
@@ -46,7 +46,8 @@ def augment_uint8(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     """
     h, w = img.shape[:2]
     if rng.random() < 0.7:
-        angle = rng.uniform(-4, 4)
+        # +-4 deg on a square; a long line gets less, or the rotation lifts its ends out
+        angle = rng.uniform(-4, 4) * min(1.0, 4 * h / w)
         scale = rng.uniform(0.85, 1.05)
         m = cv2.getRotationMatrix2D((w / 2, h / 2), angle, scale)
         m[:, 2] += rng.uniform(-0.04, 0.04, 2) * (w, h)
@@ -73,7 +74,9 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
     not in ``langs`` are dropped (an unknown label would crash the loss).
     Normalisation is done on the GPU inside the model. With ``bg_swap_p`` > 0
     (train only) that share of samples gets its ink composited onto a random
-    background (:mod:`lr_model.augment.bgswap`, pool in ``bg_dir``).
+    background (:mod:`lr_model.augment.bgswap`, pool in ``bg_dir``). With
+    ``distort_p`` > 0 (train only) that share of raw images is first distorted
+    (:mod:`lr_model.augment.distort`: stroke width, slant, elastic wobble).
     """
 
     def __init__(
@@ -88,6 +91,8 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         bg_swap_p: float = 0.0,
         bg_dir: str | Path | None = None,
         restyle_p: float = 0.0,
+        distort_p: float = 0.0,
+        line_size: tuple[int, int] | None = None,
     ) -> None:
         require_torch()
         self.langs = label_map(langs)
@@ -101,6 +106,9 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         self.bg_swap_p = bg_swap_p if train else 0.0
         self.bg_dir = bg_dir
         self.restyle_p = restyle_p
+        self.distort_p = distort_p if train else 0.0
+        # (height, width): the whole line at a fixed height instead of a folded square
+        self.line_size = tuple(line_size) if line_size else None
         self._pool = None  # BackgroundPool, opened lazily in each worker
 
     def __len__(self) -> int:
@@ -109,7 +117,22 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
     def labels(self) -> list[int]:
         return [self.langs[r["language"]] for r in self.rows]
 
-    def _load(self, row: dict) -> np.ndarray:
+    def _load(self, row: dict, rng: np.random.Generator | None = None) -> np.ndarray:
+        if self.line_size:
+            raw = load_row_image(row, self.root)
+            if raw is None:
+                return np.full((*self.line_size, 3), 127, np.uint8)
+            if rng is not None and self.distort_p and rng.random() < self.distort_p:
+                from lr_model.augment.distort import distort_line
+
+                raw = distort_line(raw, rng)
+            return line_canvas(raw, *self.line_size, rng)
+        if rng is not None and self.distort_p and rng.random() < self.distort_p:
+            from lr_model.augment.distort import distort_line
+
+            raw = load_row_image(row, self.root)
+            if raw is not None:
+                return preprocess_bgr(distort_line(raw, rng), self.image_size, self.page_mode)
         if self.cache_dir is not None:
             from lr_model.data.cache import cache_path
 
@@ -124,9 +147,9 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
 
     def __getitem__(self, idx: int):
         row = self.rows[idx]
-        img = self._load(row)
+        rng = np.random.default_rng() if self.train else None
+        img = self._load(row, rng)
         if self.train:
-            rng = np.random.default_rng()
             if self.bg_swap_p and rng.random() < self.bg_swap_p:
                 from lr_model.augment.bgswap import BackgroundPool, swap_background
 

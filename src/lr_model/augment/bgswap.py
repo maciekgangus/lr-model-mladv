@@ -184,7 +184,7 @@ def swap_background(
     rng: np.random.Generator,
     restyle_p: float = 0.0,
 ) -> np.ndarray:
-    """Composite ``img``'s ink onto a new background (RGB uint8 square in and out).
+    """Composite ``img``'s ink onto a new background (RGB uint8 in and out, any shape).
 
     With probability ``restyle_p`` the ink is also restyled: elastic jitter and
     a skeleton redraw with a random pen width - only for strokes at least
@@ -202,7 +202,11 @@ def swap_background(
         if rng.random() < 0.7:
             alpha = redraw_strokes(alpha, rng)
     h, w = img.shape[:2]
-    bg = pool.sample(h, rng) if rng.random() < 0.7 else None
+    bg = pool.sample(max(h, w), rng) if rng.random() < 0.7 else None
+    if bg is not None and bg.shape[:2] != (h, w):  # a line: a random band of the square
+        y = int(rng.integers(0, bg.shape[0] - h + 1)) if bg.shape[0] > h else 0
+        x = int(rng.integers(0, bg.shape[1] - w + 1)) if bg.shape[1] > w else 0
+        bg = bg[y : y + h, x : x + w]
     if bg is None:
         bg = paper_background(h, w, rng)
     if rng.random() < 0.3 and not restyled:  # keep the original ink colours

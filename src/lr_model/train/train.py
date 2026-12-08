@@ -127,7 +127,9 @@ def build_datasets(cfg: TrainConfig, splits=("train", "val"), langs: list[str] |
     size = cfg.data.get("image_size", 384)
     page_mode = cfg.data.get("page_mode", "full")
     cache_dir = cache_dir_for(size, page_mode) if cfg.data.get("use_cache", True) else None
-    langs = langs or TARGET_LANGS
+    # held-out languages never reach training; lr_model.eval.unseen probes them
+    held_out = set(cfg.data.get("exclude_languages", []))
+    langs = langs or [lang for lang in TARGET_LANGS if lang not in held_out]
     out = {}
     for name in splits:
         rows = drop_sources(
@@ -138,6 +140,7 @@ def build_datasets(cfg: TrainConfig, splits=("train", "val"), langs: list[str] |
             rows = rows[:cap]
         out[name] = ManifestDataset(
             rows,
+            root=resolve_dir(cfg.data.get("root", "data/processed")),
             image_size=size,
             langs=langs,
             train=(name == "train" and cfg.train.get("augment", True)),
@@ -145,6 +148,8 @@ def build_datasets(cfg: TrainConfig, splits=("train", "val"), langs: list[str] |
             page_mode=page_mode,
             bg_swap_p=cfg.train.get("bg_swap_p", 0.0),
             restyle_p=cfg.train.get("restyle_p", 0.0),
+            distort_p=cfg.train.get("distort_p", 0.0),
+            line_size=cfg.data.get("line_size"),
             bg_dir=resolve_dir(cfg.data.get("bg_dir", "data/processed/backgrounds")),
         )
     return out
