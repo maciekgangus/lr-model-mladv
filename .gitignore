@@ -11,6 +11,7 @@ build/
 
 # Data — nigdy nie commitujemy danych (DVC / HF datasets)
 data/raw/
+data/lines_v2/
 data/processed/
 data/interim/
 data/external/

@@ -153,6 +153,32 @@ def preprocess_bgr(img_bgr: np.ndarray, size: int, page_mode: str = "full") -> n
     return cv2.cvtColor(fold_letterbox(img_bgr, size), cv2.COLOR_BGR2RGB)
 
 
+def line_canvas(
+    img_bgr: np.ndarray, height: int, width: int, rng: np.random.Generator | None = None
+) -> np.ndarray:
+    """A text line as RGB uint8 ``height`` x ``width``: scaled to ``height``, then a
+    ``width`` window of it (random in training, the start otherwise), or padded with
+    its median colour (at a random offset in training) when shorter."""
+    if img_bgr.ndim == 2:
+        img_bgr = cv2.cvtColor(img_bgr, cv2.COLOR_GRAY2BGR)
+    h, w = img_bgr.shape[:2]
+    s = height / max(h, 1)
+    nw = max(1, round(w * s))
+    img = cv2.resize(
+        img_bgr, (nw, height), interpolation=cv2.INTER_AREA if s < 1 else cv2.INTER_CUBIC
+    )
+    if nw >= width:
+        x0 = int(rng.integers(0, nw - width + 1)) if rng is not None else 0
+        img = img[:, x0 : x0 + width]
+    else:
+        canvas = np.empty((height, width, 3), np.uint8)
+        canvas[:] = np.median(img.reshape(-1, 3), axis=0).astype(np.uint8)
+        x0 = int(rng.integers(0, width - nw + 1)) if rng is not None else 0
+        canvas[:, x0 : x0 + nw] = img
+        img = canvas
+    return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+
+
 def preprocess_row(
     row: dict, root: str | Path, size: int, page_mode: str = "full"
 ) -> np.ndarray | None:
