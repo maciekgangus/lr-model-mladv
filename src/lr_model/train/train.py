@@ -149,6 +149,7 @@ def build_datasets(cfg: TrainConfig, splits=("train", "val"), langs: list[str] |
             bg_swap_p=cfg.train.get("bg_swap_p", 0.0),
             restyle_p=cfg.train.get("restyle_p", 0.0),
             distort_p=cfg.train.get("distort_p", 0.0),
+            mix_p=cfg.train.get("mix_p", 0.0),
             line_size=cfg.data.get("line_size"),
             bg_dir=resolve_dir(cfg.data.get("bg_dir", "data/processed/backgrounds")),
         )

@@ -77,6 +77,9 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
     background (:mod:`lr_model.augment.bgswap`, pool in ``bg_dir``). With
     ``distort_p`` > 0 (train only) that share of raw images is first distorted
     (:mod:`lr_model.augment.distort`: stroke width, slant, elastic wobble).
+    With ``mix_p`` > 0 (train, lines only) that share of lines first has its
+    content changed (:mod:`lr_model.augment.mix`: words reordered, spliced with
+    another line of the same language, bleed-through, broken ink, cutout).
     """
 
     def __init__(
@@ -93,6 +96,7 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         restyle_p: float = 0.0,
         distort_p: float = 0.0,
         line_size: tuple[int, int] | None = None,
+        mix_p: float = 0.0,
     ) -> None:
         require_torch()
         self.langs = label_map(langs)
@@ -107,6 +111,10 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         self.bg_dir = bg_dir
         self.restyle_p = restyle_p
         self.distort_p = distort_p if train else 0.0
+        self.mix_p = mix_p if train else 0.0
+        self._by_lang: dict[str, list[int]] = {}
+        for i, r in enumerate(self.rows):
+            self._by_lang.setdefault(r["language"], []).append(i)
         # (height, width): the whole line at a fixed height instead of a folded square
         self.line_size = tuple(line_size) if line_size else None
         self._pool = None  # BackgroundPool, opened lazily in each worker
@@ -122,6 +130,12 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
             raw = load_row_image(row, self.root)
             if raw is None:
                 return np.full((*self.line_size, 3), 127, np.uint8)
+            if rng is not None and self.mix_p and rng.random() < self.mix_p:
+                from lr_model.augment.mix import mix_line
+
+                mates = self._by_lang[row["language"]]
+                other = load_row_image(self.rows[mates[rng.integers(len(mates))]], self.root)
+                raw = mix_line(raw, other, rng)
             if rng is not None and self.distort_p and rng.random() < self.distort_p:
                 from lr_model.augment.distort import distort_line
 

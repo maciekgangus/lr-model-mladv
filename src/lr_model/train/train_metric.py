@@ -26,6 +26,8 @@ import random
 import time
 from collections import defaultdict
 
+import yaml
+
 from lr_model.train.train import EXPERIMENTS, TrainConfig, build_datasets, save_ckpt
 
 
@@ -113,6 +115,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--workers", type=int, default=None)
     ap.add_argument("--lr", type=float, default=None)
     ap.add_argument("--smoke", action="store_true")
+    ap.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="SECTION.KEY=VALUE",
+        help="override a config value with a YAML value, e.g. train.mix_p=0.5 (repeatable)",
+    )
     args = ap.parse_args(argv)
     cfg = TrainConfig.from_yaml(args.config)
     if args.run_name:
@@ -123,6 +132,10 @@ def main(argv: list[str] | None = None) -> int:
         cfg.train["num_workers"] = args.workers
     if args.lr:
         cfg.train["lr"] = args.lr
+    for item in args.set:
+        key, value = item.split("=", 1)
+        section, name = key.split(".", 1)
+        getattr(cfg, section)[name] = yaml.safe_load(value)
 
     import torch
     import torch.nn.functional as F

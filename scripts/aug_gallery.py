@@ -1,0 +1,73 @@
+"""Every train augmentation applied on its own to the same line, then the whole pipeline.
+
+The second image is the partner line of the same language that splice and
+bleed-through take their content from.
+
+    .venv/bin/python scripts/aug_gallery.py line.jpg partner.jpg --out docs/img/plots/12_augmentations.png
+"""
+
+from __future__ import annotations
+
+import argparse
+
+import cv2
+import matplotlib.pyplot as plt
+import numpy as np
+
+from lr_model.augment import distort, mix
+from lr_model.augment.bgswap import BackgroundPool, photo_effects, swap_background
+from lr_model.data.dataset import augment_uint8
+from lr_model.data.preprocess import line_canvas
+
+H, W = 48, 768  # data.line_size of the line configs
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("line")
+    ap.add_argument("partner")
+    ap.add_argument("--bg-dir", default=None, help="background pool for the swap (optional)")
+    ap.add_argument("--seed", type=int, default=3)
+    ap.add_argument("--out", default="docs/img/plots/12_augmentations.png")
+    args = ap.parse_args()
+
+    line, partner = cv2.imread(args.line), cv2.imread(args.partner)
+    pool = BackgroundPool(args.bg_dir)
+    rng = np.random.default_rng(args.seed)
+    rgb = lambda bgr: line_canvas(bgr, H, W)  # noqa: E731
+    on_canvas = lambda f: f(line_canvas(line, H, W, rng))  # noqa: E731
+
+    def pipeline() -> np.ndarray:
+        raw = mix.mix_line(line, partner, rng)
+        img = line_canvas(distort.distort_line(raw, rng), H, W, rng)
+        if rng.random() < 0.5:
+            img = swap_background(img, pool, rng)
+        return augment_uint8(img, rng)
+
+    panels = [
+        ("original", rgb(line)),
+        ("stroke width", rgb(distort.stroke_width(line, rng))),
+        ("slant and stretch", rgb(distort.shear_scale(line, rng))),
+        ("elastic wobble", rgb(distort.elastic(line, rng))),
+        ("words reordered and dropped (new)", rgb(mix.shuffle_words(line, rng))),
+        ("spliced with another line (new)", rgb(mix.splice(line, partner, rng))),
+        ("bleed-through (new)", rgb(mix.bleed_through(line, partner, rng))),
+        ("broken ink (new)", rgb(mix.ink_breaks(line, rng))),
+        ("cutout (new)", rgb(mix.cutout(line, rng))),
+        ("background swap", on_canvas(lambda im: swap_background(im, pool, rng))),
+        ("lighting, shadow, noise, JPEG", on_canvas(lambda im: photo_effects(im, rng))),
+        ("rotation, contrast, polarity", on_canvas(lambda im: augment_uint8(im, rng))),
+        *[(f"full pipeline, sample {i + 1}", pipeline()) for i in range(3)],
+    ]
+    fig, axes = plt.subplots(len(panels), 1, figsize=(10, 0.95 * len(panels)))
+    for ax, (title, img) in zip(axes, panels):
+        ax.imshow(img)
+        ax.set_title(title, fontsize=9, loc="left", pad=2)
+        ax.axis("off")
+    fig.tight_layout(h_pad=0.4)
+    fig.savefig(args.out, dpi=150)
+    print(args.out)
+
+
+if __name__ == "__main__":
+    main()
