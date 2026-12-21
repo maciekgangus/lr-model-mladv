@@ -146,7 +146,9 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
     def labels(self) -> list[int]:
         return [self.langs[r["language"]] for r in self.rows]
 
-    def _load(self, row: dict, rng: np.random.Generator | None = None) -> np.ndarray:
+    def _load(
+        self, row: dict, rng: np.random.Generator | None = None, bleed: bool = True
+    ) -> np.ndarray:
         if self.line_size:
             raw = load_row_image(row, self.root)
             if raw is None:
@@ -156,7 +158,7 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
 
                 mates = self._by_lang[row["language"]]
                 other = load_row_image(self.rows[mates[rng.integers(len(mates))]], self.root)
-                raw = mix_line(raw, other, rng)
+                raw = mix_line(raw, other, rng, bleed)
             if rng is not None and self.distort_p and rng.random() < self.distort_p:
                 from lr_model.augment.distort import distort_line
 
@@ -183,9 +185,10 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
     def __getitem__(self, idx: int):
         row = self.rows[idx]
         rng = np.random.default_rng() if self.train else None
-        img = self._load(row, rng)
+        swap = self.train and self.bg_swap_p and rng.random() < self.bg_swap_p
+        img = self._load(row, rng, bleed=not swap)
         if self.train:
-            if self.bg_swap_p and rng.random() < self.bg_swap_p:
+            if swap:
                 from lr_model.augment.bgswap import BackgroundPool, swap_background
 
                 if self._pool is None:

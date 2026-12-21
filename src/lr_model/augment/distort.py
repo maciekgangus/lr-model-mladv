@@ -53,11 +53,11 @@ def elastic(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
 def skew(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     """Rotate the line by up to +-8 deg, canvas grown so no stroke is cut off.
 
-    A long line gets less: the canvas may grow by at most 60 % of the line
+    A long line gets less: the canvas may grow by at most 35 % of the line
     height, or the text shrinks when the line is scaled back to its height.
     """
     h, w = img.shape[:2]
-    a = np.radians(rng.uniform(-1, 1) * min(8.0, np.degrees(np.arcsin(min(1.0, 0.6 * h / w)))))
+    a = np.radians(rng.uniform(-1, 1) * min(8.0, np.degrees(np.arcsin(min(1.0, 0.35 * h / w)))))
     nw, nh = (
         int(w * abs(np.cos(a)) + h * abs(np.sin(a))),
         int(h * abs(np.cos(a)) + w * abs(np.sin(a))),
@@ -68,9 +68,9 @@ def skew(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
 
 
 def wavy(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """Baseline that rises and falls along the line (a sine of 0.05-0.2 line heights)."""
+    """Baseline that rises and falls along the line (a sine of 0.05-0.15 line heights)."""
     h, w = img.shape[:2]
-    amp, period = h * rng.uniform(0.05, 0.2), h * rng.uniform(4, 14)
+    amp, period = h * rng.uniform(0.05, 0.15), h * rng.uniform(4, 14)
     pad = int(np.ceil(amp))
     img = cv2.copyMakeBorder(img, pad, pad, 0, 0, cv2.BORDER_REPLICATE)
     gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h + 2 * pad, dtype=np.float32))

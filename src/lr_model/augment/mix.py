@@ -97,13 +97,19 @@ def cutout(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     return out
 
 
-def mix_line(img: np.ndarray, other: np.ndarray | None, rng: np.random.Generator) -> np.ndarray:
-    """A random subset of the above; ``other`` is another line of the same language."""
+def mix_line(
+    img: np.ndarray, other: np.ndarray | None, rng: np.random.Generator, bleed: bool = True
+) -> np.ndarray:
+    """A random subset of the above; ``other`` is another line of the same language.
+
+    Pass ``bleed=False`` when the background is swapped afterwards: the swap
+    takes the faint mirrored text for ink and redraws it at full strength.
+    """
     if other is not None and rng.random() < 0.4:
         img = splice(img, other, rng)
     if rng.random() < 0.4:
         img = shuffle_words(img, rng)
-    if other is not None and rng.random() < 0.2:
+    if bleed and other is not None and rng.random() < 0.2:
         img = bleed_through(img, other, rng)
     if rng.random() < 0.3:
         img = ink_breaks(img, rng)

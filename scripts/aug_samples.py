@@ -49,6 +49,8 @@ def main() -> None:
             i for i in order if ds.rows[i]["language"] == lang and ds.rows[i]["source"] != "synth"
         ]
         pool = real or [i for i in order if ds.rows[i]["language"] == lang]
+        if not pool:  # in the label map but without training lines
+            continue
         strips = []
         for i in rng.choice(pool, min(args.lines, len(pool)), replace=False):
             strips.append(line_canvas(load_row_image(ds.rows[i], ds.root), h, w))
@@ -56,7 +58,7 @@ def main() -> None:
             strips.append(np.full((14, w, 3), 255, np.uint8))
         sheet = np.concatenate([s for strip in strips for s in (strip, gap)])
         cv2.imwrite(str(out / f"{lang}.png"), cv2.cvtColor(sheet, cv2.COLOR_RGB2BGR))
-    print(f"{len(ds.langs)} languages -> {out}")
+    print(f"{len(list(out.glob('*.png')))} languages -> {out}")
 
 
 if __name__ == "__main__":

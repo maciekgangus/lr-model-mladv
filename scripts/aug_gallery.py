@@ -1,14 +1,18 @@
 """Every train augmentation applied on its own to the same line, then the whole pipeline.
 
 The second image is the partner line of the same language that splice and
-bleed-through take their content from.
+bleed-through take their content from. With ``--lang`` both are drawn from the
+real train lines of that language instead.
 
     .venv/bin/python scripts/aug_gallery.py line.jpg partner.jpg --out docs/img/plots/12_augmentations.png
+    .venv/bin/python scripts/aug_gallery.py --lang ar --out docs/img/augment/ops_ar.png
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+from pathlib import Path
 
 import cv2
 import matplotlib.pyplot as plt
@@ -24,16 +28,31 @@ H, W = 48, 768  # data.line_size of the line configs
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("line")
-    ap.add_argument("partner")
+    ap.add_argument("line", nargs="?")
+    ap.add_argument("partner", nargs="?")
+    ap.add_argument("--lang", default=None, help="draw both lines from this language's train rows")
+    ap.add_argument("--root", default="data/lines_v2")
     ap.add_argument("--bg-dir", default=None, help="background pool for the swap (optional)")
     ap.add_argument("--seed", type=int, default=3)
     ap.add_argument("--out", default="docs/img/plots/12_augmentations.png")
     args = ap.parse_args()
 
-    line, partner = cv2.imread(args.line), cv2.imread(args.partner)
-    pool = BackgroundPool(args.bg_dir)
     rng = np.random.default_rng(args.seed)
+    if args.lang:
+        root = Path(args.root)
+        rows = [json.loads(x) for x in open(root / "splits" / "train.jsonl", encoding="utf-8")]
+        rows = sorted(
+            (r for r in rows if r["language"] == args.lang and r["source"] != "synth"),
+            key=lambda r: r["image"],
+        )
+        a, b = rng.choice(len(rows), 2, replace=False)
+        line, partner = (
+            cv2.imread(str(root / rows[a]["image"])),
+            cv2.imread(str(root / rows[b]["image"])),
+        )
+    else:
+        line, partner = cv2.imread(args.line), cv2.imread(args.partner)
+    pool = BackgroundPool(args.bg_dir)
     rgb = lambda bgr: line_canvas(bgr, H, W)  # noqa: E731
     on_canvas = lambda f: f(line_canvas(line, H, W, rng))  # noqa: E731
 
@@ -64,6 +83,13 @@ def main() -> None:
                 on_canvas(lambda im: swap_background(im, BackgroundPool(None), rng)),
             )
             for i in range(3)
+        ],
+        *[
+            (
+                f"background swap, {era} paper (new: era swap)",
+                on_canvas(lambda im, e=era: swap_background(im, BackgroundPool(None), rng, era=e)),
+            )
+            for era in ("aged", "modern")
         ],
         (
             "background swap, pool of real backgrounds",
