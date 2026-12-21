@@ -12,7 +12,10 @@ Same data pipeline, splits, cache and checkpoint format as
 * optional ``adv_weight``: a source classifier behind a gradient-reversal layer
   that guesses the source among the sources of the sample's language (only
   multi-source languages), so the embedding loses dataset identity but keeps
-  language. Its weight ramps up DANN-style.
+  language. Its weight ramps up DANN-style;
+* optional ``loss: protonet``: prototypes are means of half of each language's
+  block instead of learned ArcFace prototypes (``cross_source_episodes`` builds
+  them from one source and queries with the others).
 
     .venv/bin/python -m lr_model.train.train_metric --config configs/metric_hgnetv2.yaml
 """
@@ -30,10 +33,23 @@ from lr_model.train.train import EXPERIMENTS, TrainConfig, build_datasets, save_
 
 
 class LangSourceBatchSampler:
-    """Yield index batches of ``p_langs`` languages x ``k`` samples, sources interleaved."""
+    """Yield index batches of ``p_langs`` languages x ``k`` samples, sources interleaved.
 
-    def __init__(self, rows: list[dict], label_of: dict, p_langs: int, k: int, steps: int, seed=0):
-        self.p, self.k, self.steps = p_langs, k, steps
+    With ``split_sources`` the first half of a block comes from one source and the
+    second half from the others (cross-source ProtoNet episodes).
+    """
+
+    def __init__(
+        self,
+        rows: list[dict],
+        label_of: dict,
+        p_langs: int,
+        k: int,
+        steps: int,
+        seed=0,
+        split_sources: bool = False,
+    ):
+        self.p, self.k, self.steps, self.split = p_langs, k, steps, split_sources
         self.rng = random.Random(seed)
         by: dict[int, dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
         for i, r in enumerate(rows):
@@ -50,8 +66,12 @@ class LangSourceBatchSampler:
             for lang in self.rng.sample(self.langs, min(self.p, len(self.langs))):
                 srcs = list(self.by[lang].values())
                 self.rng.shuffle(srcs)
+                half = self.k // 2
                 for j in range(self.k):
-                    pool = srcs[j % len(srcs)]
+                    if self.split and len(srcs) > 1:
+                        pool = srcs[0] if j < half else srcs[1 + (j - half) % (len(srcs) - 1)]
+                    else:
+                        pool = srcs[j % len(srcs)]
                     batch.append(pool[self.rng.randrange(len(pool))])
             yield batch
 
@@ -130,7 +150,12 @@ def main(argv: list[str] | None = None) -> int:
 
     from lr_model.eval.evaluate import compute_metrics
     from lr_model.models.build import build_model
-    from lr_model.models.metric import arcface_logits, cross_source_supcon
+    from lr_model.models.metric import (
+        arcface_logits,
+        cross_source_supcon,
+        ema_prototypes,
+        protonet_loss,
+    )
     from lr_model.train.train import make_loader, predict
 
     torch.manual_seed(cfg.seed)
@@ -147,7 +172,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.smoke:
         steps, t["epochs"] = 20, 1
         cfg.run_name += "-smoke"
-    sampler = LangSourceBatchSampler(train_ds.rows, langs, p, k, steps, cfg.seed)
+    xsrc = t.get("cross_source_episodes", False)
+    sampler = LangSourceBatchSampler(train_ds.rows, langs, p, k, steps, cfg.seed, xsrc)
     workers = t.get("num_workers", 8)
     train_dl = DataLoader(
         _WithIndex(train_ds),
@@ -206,6 +232,12 @@ def main(argv: list[str] | None = None) -> int:
     # collapse them; ramp it up linearly over margin_warmup_epochs (0 = off)
     margin_warm = int(steps * t.get("margin_warmup_epochs", 0))
     w_sup, temp = t.get("supcon_weight", 0.5), t.get("temperature", 0.1)
+    # train.loss is inherited from the classifier defaults (ce/focal), so anything
+    # but "protonet" keeps the ArcFace loss
+    loss_kind = "protonet" if t.get("loss") == "protonet" else "arcface"
+    if loss_kind == "protonet" and k < 2:
+        raise SystemExit("protonet needs k_per_lang >= 2")
+    print(f"loss={loss_kind} supcon_weight={w_sup} cross_source_episodes={xsrc}", flush=True)
     use_amp = t.get("amp", True) and device == "cuda"
     best_f1, t0 = -1.0, time.time()
     with (run_dir / "metrics.jsonl").open("w", encoding="utf-8") as mf:
@@ -221,9 +253,13 @@ def main(argv: list[str] | None = None) -> int:
                     feats = model.net.backbone((x.float() - model.mean) / model.std)
                 z = F.normalize(model.net.proj(feats.float()), dim=1)
                 gstep = epoch * steps + step
-                m = margin * min(1.0, gstep / margin_warm) if margin_warm else margin
-                ce = F.cross_entropy(arcface_logits(model.net.cosine(z), y, m, scale), y)
-                sc = cross_source_supcon(z, y, src, temp)
+                if loss_kind == "protonet":
+                    ce = protonet_loss(z, k, scale)
+                    ema_prototypes(model.net.prototypes, z.detach(), y, k)
+                else:
+                    m = margin * min(1.0, gstep / margin_warm) if margin_warm else margin
+                    ce = F.cross_entropy(arcface_logits(model.net.cosine(z), y, m, scale), y)
+                sc = cross_source_supcon(z, y, src, temp) if w_sup else ce * 0.0
                 loss = ce + w_sup * sc
                 if w_adv:
                     prog = (epoch * steps + step) / max(total, 1)

@@ -1,0 +1,45 @@
+# configs/v3_line_cnn_protonet.yaml with cross-source episodes: each prototype is built
+# from one source of the language and queried with lines of its other sources.
+# Frozen-backbone heads (3 seeds): new languages 5-shot 0.43 -> 0.50, holdout 0.665 -> 0.677.
+seed: 42
+run_name: v3_line_cnn_protonet_xsrc
+
+data:
+  root: data/lines_v2
+  splits_dir: data/lines_v2/splits
+  # held out: Latin script with seen siblings (nl), Cyrillic with a seen
+  # sibling (uk vs ru), and a script no seen language uses (th)
+  exclude_languages: [nl, uk, th]
+  image_size: 384
+  line_size: [48, 768]  # the whole line at 48 px height, a 768 px window
+  use_cache: false
+
+model:
+  name: metric
+  backbone: line_cnn
+  pretrained: false
+  emb_dim: 128
+  scale: 30.0
+
+train:
+  epochs: 40
+  steps_per_epoch: 800
+  p_langs: 17          # every seen language in every batch ...
+  k_per_lang: 8        # ... with 8 samples, rotating through its sources
+  lr: 5.0e-4           # backbone; head gets 10x
+  weight_decay: 5.0e-2
+  warmup_epochs: 1
+  margin: 0.2
+  margin_warmup_epochs: 2
+  loss: protonet       # prototypes = means of half of each language block (pilot T5)
+  supcon_weight: 0.0
+  cross_source_episodes: true  # support = one source, queries = the other sources
+  temperature: 0.1
+  augment: true
+  distort_p: 0.7       # stroke width, slant, elastic (lr_model.augment.distort)
+  bg_swap_p: 0.5       # ink onto backgrounds from all sources
+  num_workers: 16
+  batch_size: 128      # eval batch
+  amp: true
+
+wandb: false

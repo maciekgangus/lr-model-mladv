@@ -99,6 +99,32 @@ def arcface_logits(cos, y, margin: float = 0.2, scale: float = 30.0):
     return scale * torch.where(onehot, target, cos)
 
 
+def protonet_loss(z, k: int, scale: float = 30.0):
+    """Prototypical-network loss on a batch of languages in blocks of ``k`` samples.
+
+    The first half of each block is averaged into the language's prototype; the
+    second half is classified among the prototypes of the batch.
+    """
+    zb = z.view(-1, k, z.shape[1])
+    ns = k // 2
+    sup = F.normalize(zb[:, :ns].mean(1), dim=1)
+    q = zb[:, ns:].reshape(-1, z.shape[1])
+    target = torch.arange(zb.shape[0], device=z.device).repeat_interleave(k - ns)
+    return F.cross_entropy(scale * q @ sup.t(), target)
+
+
+@torch.no_grad()
+def ema_prototypes(protos, z, y, k: int, momentum: float = 0.99) -> None:
+    """Move the batch languages' prototypes towards their block means (EMA).
+
+    Keeps the stored prototypes usable by eval after ProtoNet training.
+    """
+    labels = y.view(-1, k)[:, 0]
+    means = F.normalize(z.view(-1, k, z.shape[1]).mean(1), dim=1)
+    old = F.normalize(protos[labels], dim=1)
+    protos[labels] = F.normalize(momentum * old + (1 - momentum) * means, dim=1)
+
+
 def cross_source_supcon(z, y, src, temperature: float = 0.1):
     """Supervised contrastive loss; positives = same language, other source if any.
 
