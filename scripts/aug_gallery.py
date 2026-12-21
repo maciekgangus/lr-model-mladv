@@ -105,7 +105,7 @@ def main() -> None:
         ax.set_title(title, fontsize=9, loc="left", pad=2)
         ax.axis("off")
     fig.tight_layout(h_pad=0.4)
-    fig.savefig(args.out, dpi=150)
+    fig.savefig(args.out, dpi=110)
     print(args.out)
 
 
