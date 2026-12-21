@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 
 from lr_model.augment.inpaint import estimate_background
-from lr_model.augment.synth_lines import INKS, paper_background
+from lr_model.augment.synth_lines import INKS, OLD_INKS, paper_background
 
 INK_FRAC_RANGE = (0.005, 0.4)  # plausible share of ink pixels in a text image
 
@@ -184,8 +184,14 @@ def swap_background(
     pool: BackgroundPool,
     rng: np.random.Generator,
     restyle_p: float = 0.0,
+    era: str | None = None,
 ) -> np.ndarray:
     """Composite ``img``'s ink onto a new background (RGB uint8 in and out, any shape).
+
+    With ``era`` ("aged" or "modern") the background is always a synthetic sheet
+    of that era, and an aged sheet gets faded brown ink; training sends lines of
+    historical sources to modern paper and modern lines to old paper, so the age
+    of a document stops telling the language.
 
     With probability ``restyle_p`` the ink is also restyled: elastic jitter and
     a skeleton redraw with a random pen width - only for strokes at least
@@ -203,17 +209,21 @@ def swap_background(
         if rng.random() < 0.7:
             alpha = redraw_strokes(alpha, rng)
     h, w = img.shape[:2]
-    bg = pool.sample(max(h, w), rng) if rng.random() < 0.5 else None
+    bg = pool.sample(max(h, w), rng) if era is None and rng.random() < 0.5 else None
     if bg is not None and bg.shape[:2] != (h, w):  # a line: a random band of the square
         y = int(rng.integers(0, bg.shape[0] - h + 1)) if bg.shape[0] > h else 0
         x = int(rng.integers(0, bg.shape[1] - w + 1)) if bg.shape[1] > w else 0
         bg = bg[y : y + h, x : x + w]
     if bg is None:
-        bg = paper_background(h, w, rng)
-    if rng.random() < 0.3 and not restyled:  # keep the original ink colours
+        bg = paper_background(h, w, rng, era)
+    if rng.random() < 0.3 and not restyled:  # keep the original ink colours ...
         ink = img.astype(np.float32)
+        level = float(ink[alpha > 0.8].mean()) if (alpha > 0.8).any() else 0.0
+        if bg.mean() >= 110 and level > bg.mean() - 60:  # ... darkened to stay readable
+            ink *= max(bg.mean() - 60, 10) / level
     else:
-        base = np.array(INKS[int(rng.integers(len(INKS)))], np.float32)
+        inks = OLD_INKS if era == "aged" else INKS
+        base = np.array(inks[int(rng.integers(len(inks)))], np.float32)
         ink = np.clip(base + rng.normal(0, 12, 3), 0, 255)[None, None, :]
         # light background but dark ink (or vice versa) keeps the text readable
         if bg.mean() < 110:

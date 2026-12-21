@@ -15,9 +15,16 @@ import numpy as np
 
 
 def stroke_width(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """Thicken (erode: dark ink grows) or thin (dilate) the strokes by 1-2 px."""
-    k = np.ones((int(rng.choice([2, 2, 3, 4])),) * 2, np.uint8)
-    return cv2.erode(img, k) if rng.random() < 0.5 else cv2.dilate(img, k)
+    """Thicken (erode: dark ink grows) the strokes by 1-3 px or thin them by 1 px.
+
+    Thinning is skipped when it would wipe out more than half of the ink, as
+    it does on thin pen strokes.
+    """
+    if rng.random() < 0.6:
+        return cv2.erode(img, np.ones((int(rng.choice([2, 2, 3, 4])),) * 2, np.uint8))
+    thin = cv2.dilate(img, np.ones((2, 2), np.uint8))
+    ink = lambda im: int((cv2.cvtColor(im, cv2.COLOR_BGR2GRAY) < 128).sum())  # noqa: E731
+    return thin if ink(thin) >= 0.5 * ink(img) else img
 
 
 def shear_scale(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:

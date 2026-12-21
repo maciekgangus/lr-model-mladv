@@ -39,6 +39,22 @@ def require_torch() -> None:
         )
 
 
+# sources of old manuscripts and archival records (checked against data/lines_v2)
+HISTORICAL_SOURCES = (
+    "catmus",
+    "da_diem",
+    "es_hist",
+    "et_lines",
+    "kmnist",
+    "pt_hist",
+    "sv_riksarkivet",
+)
+
+
+def is_historical(source: str) -> bool:
+    return source.startswith(HISTORICAL_SOURCES)
+
+
 def augment_uint8(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     """Light photometric/geometric train augmentation on an RGB uint8 square.
 
@@ -80,6 +96,9 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
     With ``mix_p`` > 0 (train, lines only) that share of lines first has its
     content changed (:mod:`lr_model.augment.mix`: words reordered, spliced with
     another line of the same language, bleed-through, broken ink, cutout).
+    With ``era_swap_p`` > 0 that share of background swaps crosses eras: lines
+    of historical sources (:data:`HISTORICAL_SOURCES`) go onto modern paper,
+    modern lines onto aged paper with faded ink.
     """
 
     def __init__(
@@ -97,6 +116,7 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         distort_p: float = 0.0,
         line_size: tuple[int, int] | None = None,
         mix_p: float = 0.0,
+        era_swap_p: float = 0.0,
     ) -> None:
         require_torch()
         self.langs = label_map(langs)
@@ -112,6 +132,7 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         self.restyle_p = restyle_p
         self.distort_p = distort_p if train else 0.0
         self.mix_p = mix_p if train else 0.0
+        self.era_swap_p = era_swap_p
         self._by_lang: dict[str, list[int]] = {}
         for i, r in enumerate(self.rows):
             self._by_lang.setdefault(r["language"], []).append(i)
@@ -169,7 +190,10 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
 
                 if self._pool is None:
                     self._pool = BackgroundPool(self.bg_dir)
-                img = swap_background(img, self._pool, rng, self.restyle_p)
+                era = None
+                if self.era_swap_p and rng.random() < self.era_swap_p:
+                    era = "modern" if is_historical(row.get("source", "")) else "aged"
+                img = swap_background(img, self._pool, rng, self.restyle_p, era)
             img = augment_uint8(img, rng)
         tensor = torch.from_numpy(np.ascontiguousarray(img.transpose(2, 0, 1)))
         return tensor, self.langs[row["language"]]

@@ -27,7 +27,10 @@ def handwriting_fonts(dirs: list[str]) -> FontPool:
     return pool
 
 
+# faded iron-gall and sepia inks of old manuscripts (RGB)
+OLD_INKS = [(92, 64, 40), (110, 80, 50), (70, 52, 38), (120, 100, 80)]
 # paper base colours (RGB): white, cream, aged yellow, kraft, recycled grey, pastels
+AGED_PAPERS = [1, 2, 3]  # indices into PAPERS
 PAPERS = [
     (245, 245, 242),
     (240, 234, 214),
@@ -48,17 +51,28 @@ def _smooth_noise(h: int, w: int, rng: np.random.Generator, scale: float) -> np.
     return cv2.resize(small, (w, h), interpolation=cv2.INTER_CUBIC) / 2.0
 
 
-def paper_background(h: int, w: int, rng: np.random.Generator) -> np.ndarray:
+def paper_background(
+    h: int, w: int, rng: np.random.Generator, era: str | None = None
+) -> np.ndarray:
     """Paper-like RGB canvas: one of several paper stocks with fibre texture and
     blotchy ageing, optionally a ruling (lines, margin, grid, dots), stains,
-    a fold crease and darkened edges."""
-    base = np.array(PAPERS[int(rng.integers(len(PAPERS)))], np.float32)
+    a fold crease and darkened edges.
+
+    ``era="aged"`` draws an old sheet (yellowed stock, heavy blotches, stains,
+    dark edges, no ruling), ``era="modern"`` a fresh one (light stock, ruled
+    more often, no stains or dark edges); None mixes both.
+    """
+    aged, modern = era == "aged", era == "modern"
+    stocks = AGED_PAPERS if aged else [i for i in range(len(PAPERS)) if i not in AGED_PAPERS]
+    pick = stocks[int(rng.integers(len(stocks)))] if era else int(rng.integers(len(PAPERS)))
+    base = np.array(PAPERS[pick], np.float32)
     base = base * rng.uniform(0.9, 1.04) + rng.uniform(-8, 8, 3)
     img = np.empty((h, w, 3), np.float32)
     img[:] = base
     img += rng.normal(0, rng.uniform(1, 5), (h, w, 1))  # fibre grain
-    img += (_smooth_noise(h, w, rng, rng.uniform(8, 40)) * rng.uniform(2, 14))[..., None]
-    if rng.random() < 0.5:  # ruling
+    blotch = rng.uniform(8, 22) if aged else rng.uniform(1, 6) if modern else rng.uniform(2, 14)
+    img += (_smooth_noise(h, w, rng, rng.uniform(8, 40)) * blotch)[..., None]
+    if not aged and rng.random() < (0.7 if modern else 0.5):  # ruling
         color = np.array([rng.uniform(110, 200), rng.uniform(150, 210), rng.uniform(190, 245)])
         step = int(rng.integers(max(8, h // 3), max(9, h)))
         y0, kind = int(rng.integers(0, step)), rng.choice(["lines", "grid", "dots", "margin"])
@@ -72,7 +86,9 @@ def paper_background(h: int, w: int, rng: np.random.Generator) -> np.ndarray:
             x = int(rng.integers(0, max(1, w // 4)))
             img[:, x : x + 2] = (215, 90, 90)
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
-    for _ in range(int(rng.poisson(0.6))):  # stains: soft blots and coffee rings
+    for _ in range(
+        0 if modern else int(rng.poisson(1.5 if aged else 0.6))
+    ):  # stains: soft blots and coffee rings
         cy, cx = rng.uniform(0, h), rng.uniform(0, w)
         r = rng.uniform(0.3, 2.0) * h
         d = np.sqrt((yy - cy) ** 2 + (xx - cx) ** 2) / r
@@ -82,7 +98,9 @@ def paper_background(h: int, w: int, rng: np.random.Generator) -> np.ndarray:
         x = rng.uniform(0.1, 0.9) * w
         d = xx - x - (yy - h / 2) * rng.uniform(-0.3, 0.3)
         img -= (np.exp(-(d**2) / 2) * 35 - np.exp(-((d - 2) ** 2) / 4) * 12)[..., None]
-    if rng.random() < 0.3:  # darker edges of an old or photographed sheet
+    if not modern and rng.random() < (
+        0.7 if aged else 0.3
+    ):  # darker edges of an old or photographed sheet
         edge = np.minimum(np.minimum(yy, h - 1 - yy) / h, np.minimum(xx, w - 1 - xx) / h)
         img *= (1 - rng.uniform(0.1, 0.35) * np.exp(-edge * rng.uniform(2, 6)))[..., None]
     return np.clip(img, 0, 255).astype(np.uint8)
