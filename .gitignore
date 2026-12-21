@@ -42,3 +42,6 @@ logs/
 *.log
 data/corpora/
 data/fonts/
+
+# Archiwa danych w katalogu data/
+data/*.tar
