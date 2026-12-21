@@ -103,7 +103,8 @@ def photo_effects(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         out *= shade[..., None]
     out = np.clip(out, 0, 255).astype(np.uint8)
     if rng.random() < 0.3:  # mild perspective
-        d = rng.uniform(0, 0.06, (4, 2)) * (w, h)
+        # corners move by the short side, or a long line gets sheared verticals
+        d = rng.uniform(0, 0.06, (4, 2)) * (min(w, h), h)
         src = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
         dst = np.float32(src + d * np.array([[1, 1], [-1, 1], [-1, -1], [1, -1]]))
         out = cv2.warpPerspective(
@@ -113,7 +114,7 @@ def photo_effects(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         noise = rng.normal(0, rng.uniform(2, 10), out.shape)
         out = np.clip(out.astype(np.float32) + noise, 0, 255).astype(np.uint8)
     if rng.random() < 0.4:
-        ok, buf = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, int(rng.integers(25, 90))])
+        ok, buf = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, int(rng.integers(15, 90))])
         if ok:
             out = cv2.imdecode(buf, cv2.IMREAD_UNCHANGED)
     return out
@@ -202,7 +203,7 @@ def swap_background(
         if rng.random() < 0.7:
             alpha = redraw_strokes(alpha, rng)
     h, w = img.shape[:2]
-    bg = pool.sample(max(h, w), rng) if rng.random() < 0.7 else None
+    bg = pool.sample(max(h, w), rng) if rng.random() < 0.5 else None
     if bg is not None and bg.shape[:2] != (h, w):  # a line: a random band of the square
         y = int(rng.integers(0, bg.shape[0] - h + 1)) if bg.shape[0] > h else 0
         x = int(rng.integers(0, bg.shape[1] - w + 1)) if bg.shape[1] > w else 0

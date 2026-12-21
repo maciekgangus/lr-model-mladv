@@ -46,20 +46,20 @@ def augment_uint8(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     """
     h, w = img.shape[:2]
     if rng.random() < 0.7:
-        # +-4 deg on a square; a long line gets less, or the rotation lifts its ends out
-        angle = rng.uniform(-4, 4) * min(1.0, 4 * h / w)
-        scale = rng.uniform(0.85, 1.05)
+        # +-6 deg on a square; a long line gets less, or the rotation lifts its ends out
+        angle = rng.uniform(-6, 6) * min(1.0, 4 * h / w)
+        scale = rng.uniform(0.8, 1.08)
         m = cv2.getRotationMatrix2D((w / 2, h / 2), angle, scale)
         m[:, 2] += rng.uniform(-0.04, 0.04, 2) * (w, h)
         img = cv2.warpAffine(img, m, (w, h), borderMode=cv2.BORDER_REPLICATE)
     if rng.random() < 0.6:
-        alpha, beta = rng.uniform(0.75, 1.25), rng.uniform(-25, 25)
+        alpha, beta = rng.uniform(0.65, 1.35), rng.uniform(-35, 35)
         img = cv2.convertScaleAbs(img, alpha=alpha, beta=beta)
     if rng.random() < 0.15:
         g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
         img = cv2.cvtColor(g, cv2.COLOR_GRAY2RGB)
-    if rng.random() < 0.15:
-        img = cv2.GaussianBlur(img, (3, 3), 0)
+    if rng.random() < 0.25:
+        img = cv2.GaussianBlur(img, (3, 3) if rng.random() < 0.7 else (5, 5), 0)
     if rng.random() < 0.2:  # polarity: light-on-dark text exists in every language
         img = 255 - img
     return img

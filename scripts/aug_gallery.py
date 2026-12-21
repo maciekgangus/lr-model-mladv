@@ -49,15 +49,29 @@ def main() -> None:
         ("stroke width", rgb(distort.stroke_width(line, rng))),
         ("slant and stretch", rgb(distort.shear_scale(line, rng))),
         ("elastic wobble", rgb(distort.elastic(line, rng))),
+        ("wavy baseline (new)", rgb(distort.wavy(line, rng))),
+        ("skew, up to 8 degrees, less on long lines (new)", rgb(distort.skew(line, rng))),
+        ("low resolution (new)", rgb(distort.low_res(line, rng))),
+        ("upside down (new)", rgb(distort.upside_down(line))),
         ("words reordered and dropped (new)", rgb(mix.shuffle_words(line, rng))),
         ("spliced with another line (new)", rgb(mix.splice(line, partner, rng))),
         ("bleed-through (new)", rgb(mix.bleed_through(line, partner, rng))),
         ("broken ink (new)", rgb(mix.ink_breaks(line, rng))),
         ("cutout (new)", rgb(mix.cutout(line, rng))),
-        ("background swap", on_canvas(lambda im: swap_background(im, pool, rng))),
+        *[
+            (
+                f"background swap, procedural paper {i + 1} (new)",
+                on_canvas(lambda im: swap_background(im, BackgroundPool(None), rng)),
+            )
+            for i in range(3)
+        ],
+        (
+            "background swap, pool of real backgrounds",
+            on_canvas(lambda im: swap_background(im, pool, rng)),
+        ),
         ("lighting, shadow, noise, JPEG", on_canvas(lambda im: photo_effects(im, rng))),
         ("rotation, contrast, polarity", on_canvas(lambda im: augment_uint8(im, rng))),
-        *[(f"full pipeline, sample {i + 1}", pipeline()) for i in range(3)],
+        *[(f"full pipeline, sample {i + 1}", pipeline()) for i in range(4)],
     ]
     fig, axes = plt.subplots(len(panels), 1, figsize=(10, 0.95 * len(panels)))
     for ax, (title, img) in zip(axes, panels):

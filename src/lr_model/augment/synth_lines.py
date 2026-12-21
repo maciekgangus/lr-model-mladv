@@ -27,20 +27,64 @@ def handwriting_fonts(dirs: list[str]) -> FontPool:
     return pool
 
 
+# paper base colours (RGB): white, cream, aged yellow, kraft, recycled grey, pastels
+PAPERS = [
+    (245, 245, 242),
+    (240, 234, 214),
+    (226, 210, 168),
+    (196, 164, 118),
+    (214, 214, 208),
+    (232, 240, 250),
+    (250, 236, 236),
+    (236, 248, 232),
+    (250, 246, 210),
+]
+
+
+def _smooth_noise(h: int, w: int, rng: np.random.Generator, scale: float) -> np.ndarray:
+    """Zero-mean noise in about [-1, 1] with blobs of ``scale`` pixels."""
+    sh, sw = max(2, int(h / scale) + 2), max(2, int(w / scale) + 2)
+    small = rng.standard_normal((sh, sw)).astype(np.float32)
+    return cv2.resize(small, (w, h), interpolation=cv2.INTER_CUBIC) / 2.0
+
+
 def paper_background(h: int, w: int, rng: np.random.Generator) -> np.ndarray:
-    """Light paper-like RGB canvas: tinted base, noise, optional ruling or grid."""
-    grey = rng.uniform(205, 250)  # near-neutral paper with a slight warm/cool tint
-    base = grey + rng.uniform(-6, 6, 3)
+    """Paper-like RGB canvas: one of several paper stocks with fibre texture and
+    blotchy ageing, optionally a ruling (lines, margin, grid, dots), stains,
+    a fold crease and darkened edges."""
+    base = np.array(PAPERS[int(rng.integers(len(PAPERS)))], np.float32)
+    base = base * rng.uniform(0.9, 1.04) + rng.uniform(-8, 8, 3)
     img = np.empty((h, w, 3), np.float32)
     img[:] = base
-    img += rng.normal(0, rng.uniform(1, 6), (h, w, 1))
-    if rng.random() < 0.35:  # ruled lines / grid
-        color = np.array([rng.uniform(120, 200), rng.uniform(150, 210), rng.uniform(190, 240)])
+    img += rng.normal(0, rng.uniform(1, 5), (h, w, 1))  # fibre grain
+    img += (_smooth_noise(h, w, rng, rng.uniform(8, 40)) * rng.uniform(2, 14))[..., None]
+    if rng.random() < 0.5:  # ruling
+        color = np.array([rng.uniform(110, 200), rng.uniform(150, 210), rng.uniform(190, 245)])
         step = int(rng.integers(max(8, h // 3), max(9, h)))
-        y0 = int(rng.integers(0, step))
-        img[y0::step, :] = color
-        if rng.random() < 0.4:
+        y0, kind = int(rng.integers(0, step)), rng.choice(["lines", "grid", "dots", "margin"])
+        if kind == "dots":
+            img[y0::step, int(rng.integers(0, step)) :: step] = color
+        else:
+            img[y0::step, :] = color
+        if kind == "grid":
             img[:, int(rng.integers(0, step)) :: step] = color
+        if kind == "margin":
+            x = int(rng.integers(0, max(1, w // 4)))
+            img[:, x : x + 2] = (215, 90, 90)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    for _ in range(int(rng.poisson(0.6))):  # stains: soft blots and coffee rings
+        cy, cx = rng.uniform(0, h), rng.uniform(0, w)
+        r = rng.uniform(0.3, 2.0) * h
+        d = np.sqrt((yy - cy) ** 2 + (xx - cx) ** 2) / r
+        blot = np.exp(-(d**2) * 2) if rng.random() < 0.6 else np.exp(-((d - 1) ** 2) * 60)
+        img -= blot[..., None] * rng.uniform(10, 40) * np.array([0.6, 0.9, 1.4])
+    if rng.random() < 0.15:  # fold crease: a thin dark line with a bright edge
+        x = rng.uniform(0.1, 0.9) * w
+        d = xx - x - (yy - h / 2) * rng.uniform(-0.3, 0.3)
+        img -= (np.exp(-(d**2) / 2) * 35 - np.exp(-((d - 2) ** 2) / 4) * 12)[..., None]
+    if rng.random() < 0.3:  # darker edges of an old or photographed sheet
+        edge = np.minimum(np.minimum(yy, h - 1 - yy) / h, np.minimum(xx, w - 1 - xx) / h)
+        img *= (1 - rng.uniform(0.1, 0.35) * np.exp(-edge * rng.uniform(2, 6)))[..., None]
     return np.clip(img, 0, 255).astype(np.uint8)
 
 
