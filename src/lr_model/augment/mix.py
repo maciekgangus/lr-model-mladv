@@ -87,11 +87,12 @@ def ink_breaks(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
 
 
 def cutout(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """One or two vertical bands of the line painted over with paper."""
+    """One or two vertical bands of the line painted over with paper, each at most
+    15 % of the line's width (a short line would lose most of its text)."""
     h, w = img.shape[:2]
     out, paper = img.copy(), paper_colour(img)
     for _ in range(int(rng.integers(1, 3))):
-        bw = int(h * rng.uniform(0.3, 1.0))
+        bw = int(min(h * rng.uniform(0.3, 1.0), 0.15 * w))
         x = int(rng.integers(0, max(1, w - bw)))
         out[:, x : x + bw] = paper
     return out
@@ -104,7 +105,11 @@ def mix_line(
 
     Pass ``bleed=False`` when the background is swapped afterwards: the swap
     takes the faint mirrored text for ink and redraws it at full strength.
+    A partner less than 3x as wide as high is a paragraph or a page crop, not a
+    line, and is not used.
     """
+    if other is not None and other.shape[1] < 3 * other.shape[0]:
+        other = None
     if other is not None and rng.random() < 0.4:
         img = splice(img, other, rng)
     if rng.random() < 0.4:

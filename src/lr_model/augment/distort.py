@@ -51,29 +51,30 @@ def elastic(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
 
 
 def skew(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """Rotate the line by up to +-8 deg, canvas grown so no stroke is cut off.
+    """Rotate the line by up to +-8 deg, less on long lines, at its own height.
 
-    A long line gets less: the canvas may grow by at most 35 % of the line
-    height, or the text shrinks when the line is scaled back to its height.
+    The canvas only grows in width: a taller canvas shrinks the text when the
+    line is scaled back to the model's line height. The angle is capped so the
+    ends of the line move by at most 17 % of its height, which keeps them inside
+    the margins of a cleaned crop.
     """
     h, w = img.shape[:2]
     a = np.radians(rng.uniform(-1, 1) * min(8.0, np.degrees(np.arcsin(min(1.0, 0.35 * h / w)))))
-    nw, nh = (
-        int(w * abs(np.cos(a)) + h * abs(np.sin(a))),
-        int(h * abs(np.cos(a)) + w * abs(np.sin(a))),
-    )
+    nw = int(w * abs(np.cos(a)) + h * abs(np.sin(a)))
     m = cv2.getRotationMatrix2D((w / 2, h / 2), np.degrees(a), 1.0)
-    m[:, 2] += ((nw - w) / 2, (nh - h) / 2)
-    return cv2.warpAffine(img, m, (nw, nh), borderMode=cv2.BORDER_REPLICATE)
+    m[0, 2] += (nw - w) / 2
+    return cv2.warpAffine(img, m, (nw, h), borderMode=cv2.BORDER_REPLICATE)
 
 
 def wavy(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """Baseline that rises and falls along the line (a sine of 0.05-0.15 line heights)."""
+    """Baseline that rises and falls along the line (a sine of 0.05-0.15 line heights).
+
+    Stays at the line's height (see :func:`skew`); the margins of a cleaned crop
+    absorb the shift.
+    """
     h, w = img.shape[:2]
     amp, period = h * rng.uniform(0.05, 0.15), h * rng.uniform(4, 14)
-    pad = int(np.ceil(amp))
-    img = cv2.copyMakeBorder(img, pad, pad, 0, 0, cv2.BORDER_REPLICATE)
-    gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h + 2 * pad, dtype=np.float32))
+    gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
     dy = amp * np.sin(2 * np.pi * gx / period + rng.uniform(0, 2 * np.pi))
     return cv2.remap(img, gx, gy + dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 

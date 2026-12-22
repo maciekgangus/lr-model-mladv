@@ -42,7 +42,7 @@ def test_geometry_keeps_the_line_and_turns_columns_upright():
     line = _line(4)
     for op in (distort.skew, distort.wavy, distort.low_res):
         out = op(line, rng)
-        assert out.dtype == np.uint8 and out.shape[0] >= 40 and out.shape[1] >= line.shape[1] - 1
+        assert out.dtype == np.uint8 and out.shape[0] == 40 and out.shape[1] >= line.shape[1] - 1
     assert (distort.upside_down(distort.upside_down(line)) == line).all()
     column = np.ascontiguousarray(np.rot90(line, -1))  # top of the text at the top
     assert (line_canvas(column, 40, 400) == line_canvas(line, 40, 400)).all()
