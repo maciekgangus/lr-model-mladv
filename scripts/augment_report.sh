@@ -5,10 +5,12 @@
 #
 #   scripts/augment_report.sh > logs/augment_report.log 2>&1
 #
-# PYTHON overrides the interpreter (default: the repo's .venv).
+# PYTHON overrides the interpreter (default: the repo's .venv); a PYTHONPATH set by the
+# caller (e.g. extra notebook packages) is kept after the code's src.
 set -eu
 cd "$(dirname "$0")/.."
-export PYTHONPATH=$PWD/src
+EXTRA=${PYTHONPATH:-}
+export PYTHONPATH=$PWD/src${EXTRA:+:$EXTRA}
 P=${PYTHON:-.venv/bin/python}
 OUT=docs/img/augment
 MAIN=${MAIN:-/tmp/lr-model-main-$USER}
@@ -20,7 +22,7 @@ git -C "$MAIN" checkout -q --detach origin/main
 for d in data experiments; do [ -e "$MAIN/$d" ] || ln -s "$PWD/$d" "$MAIN/$d"; done
 
 log "before: origin/main, v3"
-PYTHONPATH=$MAIN/src $P scripts/aug_samples.py --config "$MAIN/configs/v3_line_cnn.yaml" --out $OUT/before
+PYTHONPATH=$MAIN/src${EXTRA:+:$EXTRA} $P scripts/aug_samples.py --config "$MAIN/configs/v3_line_cnn.yaml" --out $OUT/before
 log "after: this checkout, v4"
 $P scripts/aug_samples.py --config configs/v4_line_cnn.yaml --out $OUT/after
 for lang in en da ru el ar he hi zh ja ko; do
