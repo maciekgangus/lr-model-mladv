@@ -30,5 +30,5 @@ for lang in en da ru el ar he hi zh ja ko; do
   $P scripts/aug_gallery.py --lang "$lang" --bg-dir data/processed/backgrounds --out "$OUT/ops_$lang.png"
 done
 log "notebook"
-(cd notebooks && $P -m jupyter nbconvert --to notebook --execute --inplace augmentation.ipynb)
+(cd notebooks && $P -m nbconvert --to notebook --execute --inplace augmentation.ipynb)
 log "done"
