@@ -48,6 +48,7 @@ def main() -> None:
     ap.add_argument("--per-lang", type=int, default=200)
     ap.add_argument("--draws", type=int, default=2)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--raw", action="store_true", help="no augmentation at all")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
 
@@ -57,9 +58,10 @@ def main() -> None:
         section, name = key.split(".", 1)
         getattr(cfg, section)[name] = yaml.safe_load(value)
     ds = build_datasets(cfg, splits=("train",))["train"]
+    ds.train = not args.raw
     order = sorted(range(len(ds.rows)), key=lambda i: ds.rows[i]["image"])
     rng = np.random.default_rng(args.seed)
-    feats, langs, sources = [], [], []
+    feats, langs, sources, lines = [], [], [], []
     for lang in sorted(ds.langs):
         real = [
             i for i in order if ds.rows[i]["language"] == lang and ds.rows[i]["source"] != "synth"
@@ -69,7 +71,14 @@ def main() -> None:
                 feats.append(features(ds[int(i)][0].numpy().transpose(1, 2, 0)))
                 langs.append(lang)
                 sources.append(ds.rows[int(i)]["source"])
-    np.savez(args.out, features=np.array(feats), language=np.array(langs), source=np.array(sources))
+                lines.append(int(i))
+    np.savez(
+        args.out,
+        features=np.array(feats),
+        language=np.array(langs),
+        source=np.array(sources),
+        line=np.array(lines),
+    )
     print(f"{len(feats)} samples, {len(set(langs))} languages -> {args.out}")
 
 
