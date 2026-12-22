@@ -86,6 +86,13 @@ def augment_uint8(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     return img
 
 
+def not_a_line(row: dict) -> bool:
+    """A cut "line" less than 3x as wide as high: a whole page or paragraph that the
+    line segmentation left in one piece (seen in ru_hw_pages). Words are exempt."""
+    w, h = row.get("width"), row.get("height")
+    return bool(w and h and row.get("kind") != "word" and w < 3 * h)
+
+
 class ManifestDataset(Dataset):  # type: ignore[misc]
     """Reads rows {"image", "language", "boxes"?, ...} -> (uint8 CHW tensor, label).
 
@@ -125,7 +132,9 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
     ) -> None:
         require_torch()
         self.langs = label_map(langs)
-        self.rows = [r for r in rows if r.get("language") in self.langs]
+        self.rows = [
+            r for r in rows if r.get("language") in self.langs and not (line_size and not_a_line(r))
+        ]
         self.n_dropped = len(rows) - len(self.rows)
         self.root = Path(root)
         self.image_size = image_size

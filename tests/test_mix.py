@@ -100,3 +100,12 @@ def test_pen_pressure_thickens_somewhere_and_keeps_height():
     out = distort.pen_pressure(img, np.random.default_rng(4))
     assert out.shape == img.shape and out.dtype == np.uint8
     assert (out <= img).all() and (out < img).any()
+
+
+def test_pages_left_uncut_are_not_lines():
+    from lr_model.data.dataset import not_a_line
+
+    assert not_a_line({"kind": "line", "width": 400, "height": 380})
+    assert not not_a_line({"kind": "line", "width": 1500, "height": 96})
+    assert not not_a_line({"kind": "word", "width": 150, "height": 96})
+    assert not not_a_line({"kind": "line"})  # no size recorded
