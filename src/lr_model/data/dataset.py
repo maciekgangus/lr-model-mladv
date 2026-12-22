@@ -41,11 +41,16 @@ def require_torch() -> None:
 
 # sources of old manuscripts and archival records (checked against data/lines_v2)
 HISTORICAL_SOURCES = (
+    "aarhus_da",
     "catmus",
     "da_diem",
+    "de_kurrent",
+    "el_manuscript",
     "es_hist",
     "et_lines",
+    "he_biblia",
     "kmnist",
+    "nl_voc",
     "pt_hist",
     "sv_riksarkivet",
 )
