@@ -1,6 +1,6 @@
 """Every train augmentation applied on its own to the same line, then the whole pipeline.
 
-The second image is the partner line of the same language that splice and
+The second image is the partner line of the same language and source that splice and
 bleed-through take their content from. With ``--lang`` both are drawn from the
 real train lines of that language instead.
 
@@ -45,10 +45,12 @@ def main() -> None:
             (r for r in rows if r["language"] == args.lang and r["source"] != "synth"),
             key=lambda r: r["image"],
         )
-        a, b = rng.choice(len(rows), 2, replace=False)
+        first = rows[rng.integers(len(rows))]
+        mates = [r for r in rows if r["source"] == first["source"] and r is not first]
+        second = mates[rng.integers(len(mates))] if mates else first
         line, partner = (
-            cv2.imread(str(root / rows[a]["image"])),
-            cv2.imread(str(root / rows[b]["image"])),
+            cv2.imread(str(root / first["image"])),
+            cv2.imread(str(root / second["image"])),
         )
     else:
         line, partner = cv2.imread(args.line), cv2.imread(args.partner)

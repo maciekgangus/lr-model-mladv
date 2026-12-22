@@ -2,8 +2,8 @@
 
 :mod:`lr_model.augment.distort` changes how a line is written; these change what
 the line shows while its language stays the same: words reordered or dropped,
-the line spliced with another line of the same language (another writer, often
-another source), the facing page showing through, broken ink and blanked
+the line spliced with another real line of the same language and source
+(often another writer), the facing page showing through, broken ink and blanked
 patches. Words are found as runs of inked columns split by gaps wider than a
 quarter of the line height.
 """
@@ -58,7 +58,10 @@ def _fit_height(other: np.ndarray, h: int) -> np.ndarray:
 
 
 def splice(img: np.ndarray, other: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """The start of this line, then the rest of ``other`` (same language), cut between words."""
+    """The start of this line, then the rest of ``other``, cut between words.
+
+    ``other`` is a real line of the same language and source.
+    """
     other = _fit_height(other, img.shape[0])
     a = word_cuts(img) or [img.shape[1] // 2]
     b = word_cuts(other) or [other.shape[1] // 2]
@@ -101,7 +104,7 @@ def cutout(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
 def mix_line(
     img: np.ndarray, other: np.ndarray | None, rng: np.random.Generator, bleed: bool = True
 ) -> np.ndarray:
-    """A random subset of the above; ``other`` is another line of the same language.
+    """A random subset of the above; ``other`` is another real line of the same language and source.
 
     Pass ``bleed=False`` when the background is swapped afterwards: the swap
     takes the faint mirrored text for ink and redraws it at full strength.

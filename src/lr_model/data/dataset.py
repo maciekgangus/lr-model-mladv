@@ -138,9 +138,13 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         self.distort_p = distort_p if train else 0.0
         self.mix_p = mix_p if train else 0.0
         self.era_swap_p = era_swap_p
-        self._by_lang: dict[str, list[int]] = {}
+        # splice and bleed-through partners: real lines of the same language and
+        # source, so the joined halves share paper, pen and scale; a synthetic line
+        # is never pasted into a real one
+        self._mates: dict[tuple[str, str], list[int]] = {}
         for i, r in enumerate(self.rows):
-            self._by_lang.setdefault(r["language"], []).append(i)
+            if r.get("source") != "synth":
+                self._mates.setdefault((r["language"], r["source"]), []).append(i)
         # (height, width): the whole line at a fixed height instead of a folded square
         self.line_size = tuple(line_size) if line_size else None
         self._pool = None  # BackgroundPool, opened lazily in each worker
@@ -158,11 +162,16 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
             raw = load_row_image(row, self.root)
             if raw is None:
                 return np.full((*self.line_size, 3), 127, np.uint8)
-            if rng is not None and self.mix_p and rng.random() < self.mix_p:
+            real = row.get("source") != "synth"
+            if real and rng is not None and self.mix_p and rng.random() < self.mix_p:
                 from lr_model.augment.mix import mix_line
 
-                mates = self._by_lang[row["language"]]
-                other = load_row_image(self.rows[mates[rng.integers(len(mates))]], self.root)
+                mates = self._mates.get((row["language"], row["source"]), [])
+                other = (
+                    load_row_image(self.rows[mates[rng.integers(len(mates))]], self.root)
+                    if mates
+                    else None
+                )
                 raw = mix_line(raw, other, rng, bleed)
             if rng is not None and self.distort_p and rng.random() < self.distort_p:
                 from lr_model.augment.distort import distort_line
