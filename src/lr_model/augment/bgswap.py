@@ -228,6 +228,8 @@ def swap_background(
         # light background but dark ink (or vice versa) keeps the text readable
         if bg.mean() < 110:
             ink = 255.0 - ink
+        else:  # light sepia on yellowed paper would vanish
+            ink = np.minimum(ink, max(bg.mean() - 60, 10))
     if rng.random() < 0.2:  # thicker strokes only: eroding erases 1-px page text
         alpha = cv2.dilate(alpha, np.ones((2, 2), np.uint8))
     a = alpha[..., None] * rng.uniform(0.85, 1.0)
