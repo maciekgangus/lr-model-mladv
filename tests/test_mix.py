@@ -25,6 +25,14 @@ def test_shuffle_keeps_height_and_ink():
         assert 2 <= len(mix.word_cuts(out)) + 1 <= 5
 
 
+def test_light_on_dark_line_keeps_its_background():
+    inv = 255 - _line(4)  # white text on black, as some sources scan it
+    assert mix.word_cuts(inv) == [70, 120, 170]
+    assert (mix.paper_colour(inv) == 0).all()
+    out = mix.cutout(inv, np.random.default_rng(0))
+    assert out[:5].max() == 0  # bands painted with the black background, not the text
+
+
 def test_splice_and_mix_keep_height():
     rng = np.random.default_rng(1)
     other = np.full((80, 300, 3), 255, np.uint8)
@@ -71,3 +79,24 @@ def test_lines_are_mixed_only_with_real_lines_of_their_source(tmp_path, monkeypa
     assert seen == []
     ds._load(rows[1], rng)  # a real line only with a real partner
     assert len(seen) == 1 and seen[0] is not None
+
+
+def test_strike_word_adds_ink_only_on_one_word():
+    img = _line(4)
+    out = mix.strike_word(img, np.random.default_rng(2))
+    assert out.shape == img.shape and (out <= img).all() and (out < img).any()
+
+
+def test_ink_blots_add_ink():
+    img = _line(3)
+    out = mix.ink_blots(img, np.random.default_rng(3))
+    assert out.shape == img.shape and (out <= img).all() and (out < img).any()
+
+
+def test_pen_pressure_thickens_somewhere_and_keeps_height():
+    from lr_model.augment import distort
+
+    img = _line(6)
+    out = distort.pen_pressure(img, np.random.default_rng(4))
+    assert out.shape == img.shape and out.dtype == np.uint8
+    assert (out <= img).all() and (out < img).any()

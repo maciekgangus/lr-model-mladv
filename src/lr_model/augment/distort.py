@@ -27,6 +27,21 @@ def stroke_width(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     return thin if ink(thin) >= 0.5 * ink(img) else img
 
 
+def pen_pressure(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Stroke width that swells and thins smoothly along the line, as pen pressure varies."""
+    from lr_model.augment.mix import ink_mask
+
+    h, w = img.shape[:2]
+    k = np.ones((int(rng.choice([2, 3])),) * 2, np.uint8)
+    m = ink_mask(img)
+    dark = not m.any() or img[m].mean() <= img[~m].mean()
+    thick = cv2.erode(img, k) if dark else cv2.dilate(img, k)
+    x = np.arange(w, dtype=np.float32)
+    wgt = 0.5 + 0.5 * np.sin(2 * np.pi * x / (h * rng.uniform(3, 12)) + rng.uniform(0, 2 * np.pi))
+    wgt = wgt[None, :, None] if img.ndim == 3 else wgt[None, :]
+    return (img * (1 - wgt) + thick * wgt).astype(np.uint8)
+
+
 def shear_scale(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     """Random slant (shear +-0.5) and horizontal stretch (0.65-1.35), canvas grown to fit."""
     h, w = img.shape[:2]
@@ -95,6 +110,8 @@ def upside_down(img: np.ndarray) -> np.ndarray:
 def distort_line(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     if rng.random() < 0.4:
         img = stroke_width(img, rng)
+    if rng.random() < 0.25:
+        img = pen_pressure(img, rng)
     if rng.random() < 0.7:
         img = shear_scale(img, rng)
     if rng.random() < 0.5:

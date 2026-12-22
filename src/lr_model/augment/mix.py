@@ -15,10 +15,11 @@ import numpy as np
 
 
 def ink_mask(img: np.ndarray) -> np.ndarray:
-    """Dark ink on lighter paper, by Otsu on the greyscale line."""
+    """The ink, by Otsu on the greyscale line: the minority side, so light text
+    on a dark background is found too (its background is not taken for ink)."""
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
     _, m = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
-    return m > 0
+    return m > 0 if m.mean() <= 127 else m == 0
 
 
 def paper_colour(img: np.ndarray) -> np.ndarray:
@@ -101,6 +102,40 @@ def cutout(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     return out
 
 
+def ink_colour(img: np.ndarray) -> np.ndarray:
+    m = ink_mask(img)
+    return np.median(img[m].reshape(-1, img.shape[2]), axis=0) if m.any() else paper_colour(img)
+
+
+def strike_word(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """One word struck through (mid-height) or underlined (near the bottom), in its own ink."""
+    h, w = img.shape[:2]
+    edges = [0, *word_cuts(img), w]
+    i = int(rng.integers(len(edges) - 1))
+    a, b = edges[i], edges[i + 1]
+    y = int(h * (rng.uniform(0.4, 0.6) if rng.random() < 0.6 else rng.uniform(0.8, 0.9)))
+    tilt = int(h * rng.uniform(-0.1, 0.1))
+    out = img.copy()
+    colour = tuple(int(c) for c in ink_colour(img))
+    cv2.line(out, (a, y), (max(a, b - 1), y + tilt), colour, max(1, h // 24), cv2.LINE_AA)
+    return out
+
+
+def ink_blots(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """One to three small ink pools on the strokes, as a fountain pen leaves."""
+    h = img.shape[0]
+    ys, xs = np.nonzero(ink_mask(img))
+    if not len(ys):
+        return img
+    out = img.copy()
+    colour = tuple(int(c) for c in ink_colour(img))
+    for j in rng.integers(len(ys), size=int(rng.integers(1, 4))):
+        axes = (max(1, int(h * rng.uniform(0.02, 0.06))), max(1, int(h * rng.uniform(0.02, 0.05))))
+        ang = float(rng.uniform(0, 180))
+        cv2.ellipse(out, (int(xs[j]), int(ys[j])), axes, ang, 0, 360, colour, -1, cv2.LINE_AA)
+    return out
+
+
 def mix_line(
     img: np.ndarray, other: np.ndarray | None, rng: np.random.Generator, bleed: bool = True
 ) -> np.ndarray:
@@ -123,4 +158,8 @@ def mix_line(
         img = ink_breaks(img, rng)
     if rng.random() < 0.3:
         img = cutout(img, rng)
+    if rng.random() < 0.1:
+        img = strike_word(img, rng)
+    if rng.random() < 0.15:
+        img = ink_blots(img, rng)
     return img
