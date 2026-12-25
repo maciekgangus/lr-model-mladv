@@ -151,6 +151,35 @@ def pl_forensic(folder: Path) -> list[dict]:
     return rows
 
 
+def cenatav_es(folder: Path) -> list[dict]:
+    """CENATAV-HTR: Cuban Spanish forms, 187 writers, 2020s (no licence file).
+
+    ``gt/lines.txt`` gives every line as ``<form>-<n> x y w h words``; the line is
+    cut from ``handwritten_text/<writer>/<form>.png``. All lines of one writer
+    share a parent.
+    """
+    db = folder / "HTR_CENATAV_DB"
+    rows, forms = [], {}
+    (folder / "lines").mkdir(exist_ok=True)
+    for line in (db / "gt" / "lines.txt").read_text(encoding="utf-8").splitlines():
+        if line.startswith("#") or not line.strip():
+            continue
+        lid, x, y, w, h, words = line.split(" ", 5)
+        x, y, w, h = map(int, (x, y, w, h))
+        form, writer = lid.rsplit("-", 1)[0], lid.split("-")[0]
+        path = f"lines/{lid}.png"
+        if not (folder / path).exists():
+            if form not in forms:
+                forms.clear()  # forms come in order; keep one in memory
+                forms[form] = cv2.imread(str(db / "handwritten_text" / writer / f"{form}.png"))
+            img = forms[form]
+            if img is None:
+                continue
+            cv2.imwrite(str(folder / path), img[max(0, y) : y + h, max(0, x) : x + w])
+        rows.append({"path": path, "text": words.replace("|", " "), "page": writer})
+    return rows
+
+
 SETS = {
     "aida_fi": dict(
         language="fi",
@@ -169,6 +198,12 @@ SETS = {
         url="https://huggingface.co/datasets/ianua/LAM-handwritten",
         license="see dataset card (Kaggle original)",
         pick=lam_it,
+    ),
+    "cenatav_es": dict(
+        language="es",
+        url="https://github.com/ecarballea/CENATAV-HTR",
+        license="none stated",
+        pick=cenatav_es,
     ),
     "pl_forensic": dict(
         language="pl",

@@ -79,6 +79,7 @@ EXTRA_ROW_FILES = (
     "haczech_cs",
     "lam_it",
     "pl_forensic",
+    "cenatav_es",
 )
 
 
