@@ -161,7 +161,7 @@ def cenatav_es(folder: Path) -> list[dict]:
     db = folder / "HTR_CENATAV_DB"
     rows, forms = [], {}
     (folder / "lines").mkdir(exist_ok=True)
-    for line in (db / "gt" / "lines.txt").read_text(encoding="utf-8").splitlines():
+    for line in (db / "gt" / "lines.txt").read_text(encoding="latin-1").splitlines():
         if line.startswith("#") or not line.strip():
             continue
         lid, x, y, w, h, words = line.split(" ", 5)
