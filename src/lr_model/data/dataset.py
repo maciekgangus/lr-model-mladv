@@ -50,6 +50,7 @@ HISTORICAL_SOURCES = (
     "et_lines",
     "he_biblia",
     "kmnist",
+    "lam_it",  # Muratori letters, 18th century
     "nl_voc",
     "pt_hist",
     "sv_riksarkivet",
