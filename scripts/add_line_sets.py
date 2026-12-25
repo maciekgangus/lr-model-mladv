@@ -276,6 +276,32 @@ def tohoku_ja(folder: Path, total: int = 30000) -> list[dict]:
     return rows
 
 
+def firemaker_nl(folder: Path) -> list[dict]:
+    """Firemaker (NICI, 1999): 250 Dutch writers on 300 dpi forms. Page 1 is a
+    copied text, page 4 a free description of a cartoon; the upper-case and
+    forged pages are skipped. The printed header and footer are cut off (the
+    band from 19% to 90% of the height is kept) and the page detector finds
+    the lines."""
+    import tarfile
+
+    rows = []
+    (folder / "pages").mkdir(exist_ok=True)
+    with tarfile.open(folder / "firemaker.tgz") as tar:
+        for m in tar:
+            if not re.search(r"/p[14]-[^/]+/\d+\.tif$", m.name):
+                continue
+            stem = Path(m.name).stem
+            path = f"pages/{stem}.png"
+            if not (folder / path).exists():
+                img = cv2.imdecode(
+                    np.frombuffer(tar.extractfile(m).read(), np.uint8), cv2.IMREAD_GRAYSCALE
+                )
+                h = img.shape[0]
+                cv2.imwrite(str(folder / path), img[int(0.19 * h) : int(0.90 * h)])
+            rows.append({"path": path, "text": None, "page": stem[:3]})
+    return rows
+
+
 SETS = {
     "aida_fi": dict(
         language="fi",
@@ -318,6 +344,12 @@ SETS = {
         url="https://zenodo.org/records/25528414",
         license="cc0-1.0 (leaflet authors keep their rights)",
         pick=tohoku_ja,
+    ),
+    "firemaker_nl": dict(
+        language="nl",
+        url="https://zenodo.org/records/1194612",
+        license="cc-by-4.0 (README: research use only)",
+        pick=firemaker_nl,
     ),
     "pl_forensic": dict(
         language="pl",
