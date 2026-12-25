@@ -166,7 +166,7 @@ def _pen(alpha: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     if kind == "fine" and alpha.shape[0] > 50:
         alpha = cv2.erode(alpha, np.ones((2, 2), np.uint8))
     elif kind == "marker":
-        k = int(rng.integers(2, 5))
+        k = int(rng.integers(2, max(3, alpha.shape[0] // 18)))
         alpha = cv2.GaussianBlur(cv2.dilate(alpha, np.ones((k, k), np.uint8)), (3, 3), 0)
     elif kind == "pencil":
         grain = rng.uniform(0.35, 1.0, alpha.shape).astype(np.float32)
@@ -201,14 +201,14 @@ def render_synth_line_v2(
     if font is None:
         return None
     h = int(rng.integers(32, 120))
-    w = int(np.clip(h * rng.uniform(0.4, 0.8) * len(text), h * 2, h * 40))
+    w = int(np.clip(h * 1.1 * len(text), h * 3, h * 60))  # wide; cropped to the ink below
     style = HandwritingStyle(
-        rot_deg=rng.uniform(0, 8),
-        scale_jitter=rng.uniform(0.02, 0.25),
-        offset_jitter=rng.uniform(0.02, 0.15),
-        spacing_jitter=rng.uniform(0.02, 0.3),
-        baseline_curve=rng.uniform(0.0, 0.3),
-        baseline_noise=rng.uniform(0.0, 0.08),
+        rot_deg=rng.uniform(0, 5),
+        scale_jitter=rng.uniform(0.0, 0.12),
+        offset_jitter=rng.uniform(0.0, 0.06),
+        spacing_jitter=rng.uniform(0.0, 0.15),
+        baseline_curve=rng.uniform(0.0, 0.2),
+        baseline_noise=rng.uniform(0.0, 0.04),
         slant=float(np.tan(np.radians(rng.uniform(-22, 22)))),
         weight_base=rng.uniform(250, 750),
         weight_jitter=rng.uniform(0, 150),
@@ -219,9 +219,14 @@ def render_synth_line_v2(
     layer = render_handwriting_layer(
         text, str(font.path), w, h, ink, lang, style, rng, size_frac=rng.uniform(0.55, 0.85)
     )
-    alpha = _pen(layer[..., 3].astype(np.float32) / 255.0, rng)[..., None]
-    if alpha.max() < 0.2:
+    alpha = layer[..., 3].astype(np.float32) / 255.0
+    ys, xs = np.nonzero(alpha > 0.1)
+    if len(xs) < 10:
         return None
+    m = max(2, h // 12)
+    alpha = alpha[max(0, ys.min() - m) : ys.max() + m, max(0, xs.min() - m) : xs.max() + m]
+    alpha = _pen(alpha, rng)[..., None]
+    h, w = alpha.shape[:2]
     pad_y, pad_x = int(h * rng.uniform(0.02, 0.4)), int(h * rng.uniform(0.02, 0.6))
     era = ("aged", "modern", None)[int(rng.integers(3))]
     bg = paper_background(h + 2 * pad_y, w + 2 * pad_x, rng, era)
