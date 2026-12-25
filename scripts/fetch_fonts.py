@@ -2,8 +2,8 @@
 
 For each script, families that support it are taken in this order:
 Handwriting, then Display, then the rest, each by popularity, up to ``--per``
-(``--per-latin`` for Latin). The regular weight comes as TTF through the CSS
-API. Writes ``<out>/<Family>.ttf``, ``fonts.json`` (file -> scripts, the
+(``--per-latin`` for Latin). The full TTF (the CSS API serves only a Latin subset)
+comes from the google/fonts GitHub repository. Writes ``<out>/<Family>.ttf``, ``fonts.json`` (file -> scripts, the
 target script first, read by ``lr_model.augment.render.FontPool``) and
 ``fonts_meta.json`` (file -> family, category) for the report.
 
@@ -34,6 +34,7 @@ SCRIPTS = {
     "japanese": "japanese",
     "hangul": "korean",
 }
+TREE = "https://api.github.com/repos/google/fonts/git/trees/main?recursive=1"
 ORDER = {"Handwriting": 0, "Display": 1}
 SKIP = re.compile(r"Code|Mono|Barcode|Icons|Symbols|Emoji|Flip|Wavefont|Redacted|Blank", re.I)
 
@@ -42,6 +43,18 @@ def fetch(url: str, ua: str = "Mozilla/4.0") -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": ua})
     with urllib.request.urlopen(req, timeout=120) as r:
         return r.read()
+
+
+def ttf_url(family: str, tree: dict[str, list[str]]) -> str | None:
+    """The regular (or variable) TTF of ``family`` in the google/fonts tree."""
+    files = tree.get(re.sub(r"\W", "", family).lower(), [])
+    for pick in ("-Regular.ttf", "].ttf", ".ttf"):
+        hits = [p for p in files if p.endswith(pick) and "Italic" not in p]
+        if hits:
+            return "https://raw.githubusercontent.com/google/fonts/main/" + urllib.parse.quote(
+                min(hits, key=len)
+            )
+    return None
 
 
 def main() -> None:
@@ -55,6 +68,11 @@ def main() -> None:
     meta_raw = fetch("https://fonts.google.com/metadata/fonts").decode()
     fams = json.loads(meta_raw[meta_raw.index("{") :])["familyMetadataList"]
     fams = [f for f in fams if not SKIP.search(f["family"])]
+    tree: dict[str, list[str]] = {}
+    for item in json.loads(fetch(TREE, "lr-model"))["tree"]:
+        parts = item["path"].split("/")
+        if len(parts) == 3 and parts[0] in ("ofl", "apache", "ufl") and parts[2].endswith(".ttf"):
+            tree.setdefault(parts[1], []).append(item["path"])
     scripts: dict[str, list[str]] = {}
     meta: dict[str, dict] = {}
     for script, subset in SCRIPTS.items():
@@ -65,15 +83,12 @@ def main() -> None:
         for f in cands[: a.per_latin if script == "latin" else a.per]:
             name = re.sub(r"\W", "", f["family"]) + ".ttf"
             if not (out / name).exists():
-                try:
-                    css = fetch(
-                        "https://fonts.googleapis.com/css?family=" + urllib.parse.quote(f["family"])
-                    ).decode()
-                    (out / name).write_bytes(fetch(re.search(r"url\((\S+?\.ttf)\)", css).group(1)))
-                    time.sleep(0.3)
-                except Exception as e:  # noqa: BLE001 - a missing family is skipped
-                    print("skip", f["family"], e)
+                url = ttf_url(f["family"], tree)
+                if url is None:
+                    print("skip", f["family"])
                     continue
+                (out / name).write_bytes(fetch(url))
+                time.sleep(0.2)
             subs = [s for s, g in SCRIPTS.items() if g in f["subsets"]]
             prev = scripts.get(name, [])
             scripts[name] = [script] + [s for s in prev + subs if s != script] if not prev else prev
