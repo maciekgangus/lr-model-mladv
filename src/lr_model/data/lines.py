@@ -55,6 +55,7 @@ PAGE_SOURCES = {
     "pt_hist_pages",
     "rukopys_uk",  # its quads are far looser than a line
     "vi_hw_ocr",  # paragraphs
+    "icdar13_el",  # paragraphs of 4-5 lines
 }
 WORD_SOURCES = {
     "matan_he_words",
@@ -87,6 +88,7 @@ EXTRA_ROW_FILES = (
     "pl_forensic",
     "cenatav_es",
     "starwiz_ko",
+    "icdar13_el",
 )
 
 

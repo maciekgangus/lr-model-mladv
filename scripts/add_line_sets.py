@@ -205,6 +205,35 @@ def starwiz_ko(folder: Path, total: int = 24000) -> list[dict]:
     return rows
 
 
+def icdar13_el(folder: Path) -> list[dict]:
+    """ICDAR 2013 writer-identification contest (NCSR Demokritos, 2012-13): every
+    writer copied two English (``_1``, ``_2``) and two Greek (``_3``, ``_4``)
+    paragraphs. Only the Greek ones are kept; lines are cut by the page detector.
+    The archives are RAR, unpacked with 7-Zip (``7zz`` on PATH)."""
+    import subprocess
+
+    rows = []
+    for archive in sorted(folder.glob("*.rar")):
+        out = folder / "greek" / archive.stem
+        if not out.exists():
+            out.mkdir(parents=True)
+            subprocess.run(
+                ["7zz", "e", "-y", f"-o{out}", str(archive), "*_3.tif", "*_4.tif", "-r"],
+                check=False,
+                capture_output=True,
+            )
+        for tif in sorted(out.glob("*_[34].tif")):
+            writer = tif.stem.split("_")[0]
+            rows.append(
+                {
+                    "path": str(tif.relative_to(folder)),
+                    "text": None,
+                    "page": f"{archive.stem}_{writer}",
+                }
+            )
+    return rows
+
+
 SETS = {
     "aida_fi": dict(
         language="fi",
@@ -235,6 +264,12 @@ SETS = {
         url="https://huggingface.co/datasets/StarWiz/Kor_Handwrite",
         license="unknown",
         pick=starwiz_ko,
+    ),
+    "icdar13_el": dict(
+        language="el",
+        url="https://users.iit.demokritos.gr/~louloud/ICDAR2013WriterIdentificationComp/ (Wayback)",
+        license="none stated",
+        pick=icdar13_el,
     ),
     "pl_forensic": dict(
         language="pl",
