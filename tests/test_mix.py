@@ -105,7 +105,7 @@ def test_pen_pressure_thickens_somewhere_and_keeps_height():
 def test_pages_left_uncut_are_not_lines():
     from lr_model.data.dataset import not_a_line
 
-    assert not_a_line({"kind": "line", "width": 400, "height": 380})
-    assert not not_a_line({"kind": "line", "width": 1500, "height": 96})
-    assert not not_a_line({"kind": "word", "width": 150, "height": 96})
-    assert not not_a_line({"kind": "line"})  # no size recorded
+    assert not_a_line({"source": "ru_hw_pages", "width": 400, "height": 380})
+    assert not not_a_line({"source": "ru_hw_pages", "width": 1500, "height": 96})
+    assert not not_a_line({"source": "sv_riksarkivet_svea_lines", "width": 200, "height": 96})
+    assert not not_a_line({"source": "ru_hw_pages"})  # no size recorded

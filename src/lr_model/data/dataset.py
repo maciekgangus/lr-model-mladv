@@ -87,10 +87,13 @@ def augment_uint8(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
 
 
 def not_a_line(row: dict) -> bool:
-    """A cut "line" less than 3x as wide as high: a whole page or paragraph that the
-    line segmentation left in one piece (seen in ru_hw_pages). Words are exempt."""
+    """A crop from a page source less than 1.5x as wide as high: a whole page or
+    paragraph that the line segmentation left in one piece (about 5 of 130,000 page
+    crops in lines_v2). Line and word sources keep their short lines."""
+    from lr_model.data.lines import PAGE_SOURCES
+
     w, h = row.get("width"), row.get("height")
-    return bool(w and h and row.get("kind") != "word" and w < 3 * h)
+    return bool(w and h and row.get("source") in PAGE_SOURCES and w < 1.5 * h)
 
 
 class ManifestDataset(Dataset):  # type: ignore[misc]
