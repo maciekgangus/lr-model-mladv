@@ -119,8 +119,8 @@ def main() -> None:
         "",
     ]
     lines += [
-        "| version | unseen_archive | modern | unseen_lang | known_source | all |",
-        "|---|---|---|---|---|---|",
+        "| version | unseen_archive | modern | unseen_lang | known_source | all | unseen_archive, seen only | modern, seen only |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     tables = []
     for v in VERSIONS:
