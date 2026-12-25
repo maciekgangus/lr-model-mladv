@@ -34,8 +34,8 @@ train:
   lr: 5.0e-4
   weight_decay: 5.0e-2
   warmup_epochs: 1
-  margin: 0.2
-  margin_warmup_epochs: 2
+  margin: 0.0  # a 0.2 margin stalls learning on synthetic lines; see docs
+  margin_warmup_epochs: 0
   supcon_weight: 0.5
   temperature: 0.1
   augment: true
