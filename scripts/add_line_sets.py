@@ -306,12 +306,27 @@ def transcribathon(folder: Path) -> list[dict]:
     """Handwritten 20th-century pages from Europeana Transcribathon, saved by
     ``scripts/crawl_transcribathon.py``; the page detector cuts the lines. A
     story (usually one writer's letters or diary) is the parent."""
+    own = STOPWORDS.get(folder.name.removeprefix("tb_"))
     rows = []
     for line in (folder / "pages.jsonl").open(encoding="utf-8"):
         r = json.loads(line)
+        words = re.findall(r"\w+", (r.get("text") or "").lower())
+        # a page tagged Danish is often an English letter: keep it only when its
+        # transcription has more of the language's function words than English ones
+        if own and sum(w in own for w in words) <= sum(w in STOPWORDS["en"] for w in words):
+            continue
         if (folder / r["path"]).exists():
             rows.append({"path": r["path"], "text": None, "page": str(r["story"])})
     return rows
+
+
+STOPWORDS = {
+    "en": set("the and to of was in it is that for with my we you i have had".split()),
+    "da": set(
+        "og det jeg til at er en af på som med har ikke den for de vi du han hun var blev".split()
+    ),
+    "it": set("di e il la che non per un una mi ti sono".split()),
+}
 
 
 SETS = {
