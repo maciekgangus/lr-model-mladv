@@ -13,7 +13,7 @@ data:
   languages: [ar, cs, da, de, el, en, es, et, fi, fr, he, hi, it, ja, ko, pl, pt, ru, sv, vi, zh, nl, uk, th]
   synth: mix
   synth_per_lang: 50000
-  synth_corpus: data/corpora/sentences.jsonl
+  synth_corpus: [data/corpora/sentences.jsonl, data/corpora/sentences_wiki.jsonl, data/corpora/sentences_leipzig.jsonl]
   font_dirs: [data/fonts_v2, data/fonts, assets/fonts]
   image_size: 384
   line_size: [48, 768]

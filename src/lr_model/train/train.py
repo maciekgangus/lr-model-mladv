@@ -118,27 +118,39 @@ def drop_sources(rows: list[dict], exclude: set[str]) -> list[dict]:
     return [r for r in rows if r["id"] not in bad and not any(q in bad for q in parents(r))]
 
 
-def synth_rows(langs: list[str], per_lang: int, corpus: Path, seed: int = 0) -> list[dict]:
-    """Text-only ``synth_v2`` rows, ``per_lang`` corpus sentences per language
-    (``{"lang", "text"}`` JSON lines); the dataset renders them at every draw."""
+def synth_rows(langs: list[str], per_lang: int, corpora: list[Path], seed: int = 0) -> list[dict]:
+    """Text-only ``synth_v2`` rows, ``per_lang`` sentences per language taken
+    evenly from the ``corpora`` (``{"lang", "text"}`` JSON lines; a corpus
+    short of its share leaves the rest to the others). The dataset renders the
+    rows at every draw."""
     import json
     import random
 
     from lr_model.data.dataset import SYNTH_V2
 
-    by: dict[str, list[str]] = {lang: [] for lang in langs}
-    with open(corpus, encoding="utf-8") as fh:
-        for line in fh:
-            r = json.loads(line)
-            if r["lang"] in by and len(r["text"]) >= 2:
-                by[r["lang"]].append(r["text"])
+    per_file: list[dict[str, list[str]]] = []
+    for path in corpora:
+        by: dict[str, list[str]] = {lang: [] for lang in langs}
+        if Path(path).exists():
+            with open(path, encoding="utf-8") as fh:
+                for line in fh:
+                    r = json.loads(line)
+                    if r["lang"] in by and len(r["text"]) >= 2:
+                        by[r["lang"]].append(r["text"])
+        per_file.append(by)
     rows = []
-    for lang, texts in by.items():
-        if not texts:
+    for lang in langs:
+        pools = [sorted(set(by[lang])) for by in per_file]
+        for i, pool in enumerate(pools):
+            random.Random(f"{seed}{lang}{i}").shuffle(pool)
+        picked: list[str] = []
+        left = sorted(pools, key=len)
+        for j, pool in enumerate(left):
+            share = (per_lang - len(picked)) // (len(left) - j)
+            picked += pool[:share]
+        if not picked:
             print(f"synth_v2: no sentences for {lang}", flush=True)
-            continue
-        random.Random(f"{seed}{lang}").shuffle(texts)
-        for i, text in enumerate(texts[:per_lang]):
+        for i, text in enumerate(picked):
             rid = f"{SYNTH_V2}:{lang}:{i}"
             rows.append(
                 {"id": rid, "source": SYNTH_V2, "language": lang, "text": text, "parent_id": rid}
@@ -171,7 +183,10 @@ def build_datasets(cfg: TrainConfig, splits=("train", "val"), langs: list[str] |
             fresh = synth_rows(
                 langs,
                 cfg.data.get("synth_per_lang", 50000),
-                resolve_dir(cfg.data.get("synth_corpus", "data/corpora/sentences.jsonl")),
+                [
+                    resolve_dir(c)
+                    for c in cfg.data.get("synth_corpus", ["data/corpora/sentences.jsonl"])
+                ],
                 cfg.seed,
             )
             rows = fresh if mode == "only" else rows + fresh
