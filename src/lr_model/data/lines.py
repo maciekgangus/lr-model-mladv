@@ -57,6 +57,8 @@ PAGE_SOURCES = {
     "vi_hw_ocr",  # paragraphs
     "icdar13_el",  # paragraphs of 4-5 lines
     "firemaker_nl",  # forms, header cut off
+    "tb_it",  # Transcribathon pages
+    "tb_da",
 }
 WORD_SOURCES = {
     "matan_he_words",
@@ -92,6 +94,8 @@ EXTRA_ROW_FILES = (
     "icdar13_el",
     "tohoku_ja",
     "firemaker_nl",
+    "tb_it",
+    "tb_da",
 )
 
 

@@ -302,6 +302,18 @@ def firemaker_nl(folder: Path) -> list[dict]:
     return rows
 
 
+def transcribathon(folder: Path) -> list[dict]:
+    """Handwritten 20th-century pages from Europeana Transcribathon, saved by
+    ``scripts/crawl_transcribathon.py``; the page detector cuts the lines. A
+    story (usually one writer's letters or diary) is the parent."""
+    rows = []
+    for line in (folder / "pages.jsonl").open(encoding="utf-8"):
+        r = json.loads(line)
+        if (folder / r["path"]).exists():
+            rows.append({"path": r["path"], "text": None, "page": str(r["story"])})
+    return rows
+
+
 SETS = {
     "aida_fi": dict(
         language="fi",
@@ -351,6 +363,15 @@ SETS = {
         license="cc-by-4.0 (README: research use only)",
         pick=firemaker_nl,
     ),
+    **{
+        f"tb_{lang}": dict(
+            language=lang,
+            url="https://europeana.transcribathon.eu",
+            license="per story, mostly CC BY-SA",
+            pick=transcribathon,
+        )
+        for lang in ("it", "da", "et", "sv", "el", "nl", "sk", "ro", "lt", "bg", "hu", "tr")
+    },
     "pl_forensic": dict(
         language="pl",
         url="https://zenodo.org/records/23070551",
