@@ -160,6 +160,8 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         # (height, width): the whole line at a fixed height instead of a folded square
         self.line_size = tuple(line_size) if line_size else None
         self._pool = None  # BackgroundPool, opened lazily in each worker
+        # set to an int for repeatable train augmentation (the frozen eval set)
+        self.seed: int | None = None
 
     def __len__(self) -> int:
         return len(self.rows)
@@ -210,7 +212,8 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
 
     def __getitem__(self, idx: int):
         row = self.rows[idx]
-        rng = np.random.default_rng() if self.train else None
+        seed = None if self.seed is None else (self.seed, idx)
+        rng = np.random.default_rng(seed) if self.train else None
         swap = self.train and self.bg_swap_p and rng.random() < self.bg_swap_p
         img = self._load(row, rng, bleed=not swap)
         if self.train:
