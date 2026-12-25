@@ -125,7 +125,24 @@ def main() -> None:
     tables = []
     for v in VERSIONS:
         pred = np.array(labels)[(emb[v][q] @ all_protos.T).argmax(1)]
+        # seen languages classified among the learned prototypes only, without
+        # the few-shot prototypes of the left-out languages competing
+        pred_seen = np.array(seen)[(emb[v][q] @ protos.T).argmax(1)]
         res = {}
+        for name, keep in {
+            "unseen_archive_seen_only": lambda r: r["part"] == "unseen_archive",
+            "modern_seen_only": lambda r: r["part"] != "unseen_lang" and r["era"] == "modern",
+        }.items():
+            m, per = macro(qrows, pred_seen, keep)
+            res[name] = {
+                "macro": round(m, 4),
+                "per_language": {k: round(x, 4) for k, x in per.items()},
+            }
+        top = defaultdict(lambda: defaultdict(int))
+        for r, p in zip(qrows, pred):
+            if p != r["language"]:
+                top[r["language"]][p] += 1
+        res["top_confusion"] = {k: max(d, key=d.get) for k, d in top.items()}
         for name, keep in {
             "unseen_archive": lambda r: r["part"] == "unseen_archive",
             "modern": lambda r: r["part"] != "unseen_lang" and r["era"] == "modern",
@@ -151,7 +168,15 @@ def main() -> None:
             f"| {v} | "
             + " | ".join(
                 f"{res[k]['macro']:.3f}"
-                for k in ("unseen_archive", "modern", "unseen_lang", "known_source", "all")
+                for k in (
+                    "unseen_archive",
+                    "modern",
+                    "unseen_lang",
+                    "known_source",
+                    "all",
+                    "unseen_archive_seen_only",
+                    "modern_seen_only",
+                )
             )
             + " |"
         )
@@ -193,6 +218,8 @@ def main() -> None:
             c, u = clean[part]["per_language"].get(lang), bad[part]["per_language"].get(lang)
             cells.append("-" if c is None else f"{c:.2f} / {u:.2f}")
         lines.append(f"| {lang} | " + " | ".join(cells) + " |")
+    lines += ["", "## Most frequent wrong answer per language (clean)", ""]
+    lines += [f"- {k} -> {x}" for k, x in sorted(clean["top_confusion"].items())]
     lines += ["", "## Per source (clean)", "", "| part/source/language | acc |", "|---|---|"]
     lines += [f"| {k} | {x:.3f} |" for k, x in clean["per_source"].items()]
     (run / "eval_frozen.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
