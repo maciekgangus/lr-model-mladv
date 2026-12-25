@@ -56,7 +56,13 @@ PAGE_SOURCES = {
     "rukopys_uk",  # its quads are far looser than a line
     "vi_hw_ocr",  # paragraphs
 }
-WORD_SOURCES = {"matan_he_words", "iiit_hw_words_hi", "indic_hw_wild_hi", "pl_forensic"}
+WORD_SOURCES = {
+    "matan_he_words",
+    "iiit_hw_words_hi",
+    "indic_hw_wild_hi",
+    "pl_forensic",
+    "starwiz_ko",
+}
 DROP_SOURCES = {
     "kmnist_ja": "single 28 px classical (kuzushiji) characters",
     "he_chars": "single characters",
@@ -80,6 +86,7 @@ EXTRA_ROW_FILES = (
     "lam_it",
     "pl_forensic",
     "cenatav_es",
+    "starwiz_ko",
 )
 
 

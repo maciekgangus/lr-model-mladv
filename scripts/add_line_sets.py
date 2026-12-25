@@ -180,6 +180,27 @@ def cenatav_es(folder: Path) -> list[dict]:
     return rows
 
 
+def starwiz_ko(folder: Path, total: int = 24000) -> list[dict]:
+    """Korean handwritten words with writer ids in the file names (HF StarWiz,
+    licence unknown, probably from AI Hub). The same number of words is taken
+    from every writer, ``total`` in all; ``labels.pkl`` is never unpickled."""
+    with zipfile.ZipFile(folder / "Kor_Handwrite_Dataset_PROCESSED.zip") as z:
+        by_writer: dict[str, list[str]] = {}
+        for name in z.namelist():
+            m = re.search(r"/(writer\d+)_\w+\.(?:jpg|png)$", name)
+            if m:
+                by_writer.setdefault(m.group(1), []).append(name)
+    per = max(1, total // len(by_writer))
+    rng = np.random.default_rng(0)
+    rows = [
+        {"path": name, "text": None, "page": writer}
+        for writer, names in sorted(by_writer.items())
+        for name in sorted(rng.choice(sorted(names), min(per, len(names)), replace=False))
+    ]
+    _unzip(folder, "Kor_Handwrite_Dataset_PROCESSED.zip", rows)
+    return rows
+
+
 SETS = {
     "aida_fi": dict(
         language="fi",
@@ -204,6 +225,12 @@ SETS = {
         url="https://github.com/ecarballea/CENATAV-HTR",
         license="none stated",
         pick=cenatav_es,
+    ),
+    "starwiz_ko": dict(
+        language="ko",
+        url="https://huggingface.co/datasets/StarWiz/Kor_Handwrite",
+        license="unknown",
+        pick=starwiz_ko,
     ),
     "pl_forensic": dict(
         language="pl",
