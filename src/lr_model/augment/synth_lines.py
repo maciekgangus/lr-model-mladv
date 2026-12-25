@@ -139,3 +139,93 @@ def render_synth_line(
     roi = roi * (1 - alpha) + layer[..., :3].astype(np.float32) * alpha
     bg[pad_y : pad_y + h, pad_x : pad_x + w] = roi.astype(np.uint8)
     return cv2.cvtColor(bg, cv2.COLOR_RGB2BGR)
+
+
+def _ink_v2(rng: np.random.Generator) -> tuple[int, int, int]:
+    """Black, grey, blue-black, royal blue or sepia, never red, green or purple
+    (those belong to the evaluation's unseen degradations)."""
+    kind = rng.choice(
+        ["black", "grey", "blueblack", "blue", "sepia"], p=[0.3, 0.15, 0.2, 0.25, 0.1]
+    )
+    v = rng.uniform(0, 1)
+    if kind == "black":
+        return tuple(int(x) for x in rng.integers(5, 40, 3))
+    if kind == "grey":
+        g = int(50 + 70 * v)
+        return (g, g, g)
+    if kind == "blueblack":
+        return (int(10 + 20 * v), int(20 + 30 * v), int(60 + 50 * v))
+    if kind == "blue":
+        return (int(10 + 40 * v), int(30 + 60 * v), int(120 + 100 * v))
+    return OLD_INKS[int(rng.integers(len(OLD_INKS)))]
+
+
+def _pen(alpha: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Pen character on an alpha layer in [0, 1]: fine liner, marker, pencil or ballpoint."""
+    kind = rng.choice(["fine", "marker", "pencil", "ballpoint"], p=[0.2, 0.2, 0.2, 0.4])
+    if kind == "fine" and alpha.shape[0] > 50:
+        alpha = cv2.erode(alpha, np.ones((2, 2), np.uint8))
+    elif kind == "marker":
+        k = int(rng.integers(2, 5))
+        alpha = cv2.GaussianBlur(cv2.dilate(alpha, np.ones((k, k), np.uint8)), (3, 3), 0)
+    elif kind == "pencil":
+        grain = rng.uniform(0.35, 1.0, alpha.shape).astype(np.float32)
+        alpha = alpha * grain * rng.uniform(0.5, 0.85)
+    else:  # ballpoint: uneven flow along the stroke
+        flow = _smooth_noise(*alpha.shape, rng, rng.uniform(10, 40)) * 0.3 + 0.85
+        alpha = alpha * np.clip(flow, 0.4, 1.0)
+    return np.clip(alpha, 0, 1)
+
+
+def line_text(sentence: str, rng: np.random.Generator) -> str:
+    """A random span of ``sentence``: 1+ words, or 3-40 characters for text
+    written without spaces (Chinese, Japanese, Thai)."""
+    words = sentence.split()
+    if len(words) < 3 and len(sentence) > 12:  # no spaces between words
+        n = int(rng.integers(3, min(40, len(sentence)) + 1))
+        i = int(rng.integers(0, len(sentence) - n + 1))
+        return sentence[i : i + n]
+    n = int(rng.integers(1, len(words) + 1))
+    i = int(rng.integers(0, len(words) - n + 1))
+    return " ".join(words[i : i + n])
+
+
+def render_synth_line_v2(
+    text: str, lang: str, fonts: FontPool, rng: np.random.Generator
+) -> np.ndarray | None:
+    """Like :func:`render_synth_line` with much wider variety: any font that
+    covers the text, letter spacing, glyph jitter, slant, weight, baseline,
+    pen type and ink, on paper of either era. BGR uint8, or None when no font
+    covers the text."""
+    font = fonts.for_script(guess_script(text), rng, text=text)
+    if font is None:
+        return None
+    h = int(rng.integers(32, 120))
+    w = int(np.clip(h * rng.uniform(0.4, 0.8) * len(text), h * 2, h * 40))
+    style = HandwritingStyle(
+        rot_deg=rng.uniform(0, 8),
+        scale_jitter=rng.uniform(0.02, 0.25),
+        offset_jitter=rng.uniform(0.02, 0.15),
+        spacing_jitter=rng.uniform(0.02, 0.3),
+        baseline_curve=rng.uniform(0.0, 0.3),
+        baseline_noise=rng.uniform(0.0, 0.08),
+        slant=float(np.tan(np.radians(rng.uniform(-22, 22)))),
+        weight_base=rng.uniform(250, 750),
+        weight_jitter=rng.uniform(0, 150),
+        bleed_sigma=rng.uniform(0.2, 1.2),
+        bleed_noise=rng.uniform(0.05, 0.35),
+    )
+    ink = _ink_v2(rng)
+    layer = render_handwriting_layer(
+        text, str(font.path), w, h, ink, lang, style, rng, size_frac=rng.uniform(0.55, 0.85)
+    )
+    alpha = _pen(layer[..., 3].astype(np.float32) / 255.0, rng)[..., None]
+    if alpha.max() < 0.2:
+        return None
+    pad_y, pad_x = int(h * rng.uniform(0.02, 0.4)), int(h * rng.uniform(0.02, 0.6))
+    era = ("aged", "modern", None)[int(rng.integers(3))]
+    bg = paper_background(h + 2 * pad_y, w + 2 * pad_x, rng, era)
+    roi = bg[pad_y : pad_y + h, pad_x : pad_x + w].astype(np.float32)
+    roi = roi * (1 - alpha) + np.array(ink, np.float32) * alpha
+    bg[pad_y : pad_y + h, pad_x : pad_x + w] = roi.astype(np.uint8)
+    return cv2.cvtColor(bg, cv2.COLOR_RGB2BGR)

@@ -61,6 +61,9 @@ def is_historical(source: str) -> bool:
     return source.startswith(HISTORICAL_SOURCES)
 
 
+SYNTH_V2 = "synth_v2"  # rendered on the fly by augment.synth_lines.render_synth_line_v2
+
+
 def augment_uint8(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     """Light photometric/geometric train augmentation on an RGB uint8 square.
 
@@ -133,6 +136,7 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         line_size: tuple[int, int] | None = None,
         mix_p: float = 0.0,
         era_swap_p: float = 0.0,
+        font_dirs: list[str | Path] | None = None,
     ) -> None:
         require_torch()
         self.langs = label_map(langs)
@@ -156,13 +160,20 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         # is never pasted into a real one
         self._mates: dict[tuple[str, str], list[int]] = {}
         for i, r in enumerate(self.rows):
-            if r.get("source") != "synth":
+            if r.get("source") not in ("synth", SYNTH_V2):
                 self._mates.setdefault((r["language"], r["source"]), []).append(i)
         # (height, width): the whole line at a fixed height instead of a folded square
         self.line_size = tuple(line_size) if line_size else None
         self._pool = None  # BackgroundPool, opened lazily in each worker
         # set to an int for repeatable train augmentation (the frozen eval set)
         self.seed: int | None = None
+        # synth_v2 rows hold only text; the line is rendered at every draw
+        self.font_dirs = [str(d) for d in font_dirs or []]
+        self._fonts = None
+        self._texts: dict[str, list[str]] = {}
+        for r in self.rows:
+            if r.get("source") == SYNTH_V2:
+                self._texts.setdefault(r["language"], []).append(r["text"])
 
     def __len__(self) -> int:
         return len(self.rows)
@@ -174,10 +185,11 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         self, row: dict, rng: np.random.Generator | None = None, bleed: bool = True
     ) -> np.ndarray:
         if self.line_size:
-            raw = load_row_image(row, self.root)
+            synth = row.get("source") == SYNTH_V2
+            raw = self._render(row, rng) if synth else load_row_image(row, self.root)
             if raw is None:
                 return np.full((*self.line_size, 3), 127, np.uint8)
-            real = row.get("source") != "synth"
+            real = row.get("source") not in ("synth", SYNTH_V2)
             if real and rng is not None and self.mix_p and rng.random() < self.mix_p:
                 from lr_model.augment.mix import mix_line
 
@@ -210,6 +222,25 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         if img is None:  # unreadable image -> grey placeholder, keep training alive
             img = np.full((self.image_size, self.image_size, 3), 127, np.uint8)
         return img
+
+    def _render(self, row: dict, rng: np.random.Generator | None) -> np.ndarray | None:
+        from lr_model.augment.synth_lines import handwriting_fonts, line_text, render_synth_line_v2
+
+        if self._fonts is None:
+            self._fonts = handwriting_fonts(self.font_dirs)
+            seen: dict[str, object] = {}
+            for f in self._fonts.fonts:  # the same face in several directories
+                seen.setdefault(f.path.name, f)
+            self._fonts.fonts = list(seen.values())
+        rng = rng if rng is not None else np.random.default_rng()
+        texts = self._texts[row["language"]]
+        text = row["text"]
+        for _ in range(6):
+            img = render_synth_line_v2(line_text(text, rng), row["language"], self._fonts, rng)
+            if img is not None:
+                return img
+            text = texts[int(rng.integers(len(texts)))]
+        return None
 
     def __getitem__(self, idx: int):
         row = self.rows[idx]

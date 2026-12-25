@@ -2,7 +2,8 @@
 
 Training already uses rotation, contrast, grey, Gaussian blur, inversion,
 lighting gradients, shadows, Gaussian noise, JPEG and perspective
-(``dataset.augment_uint8``, ``augment.bgswap.photo_effects``). Each op here is a
+(``dataset.augment_uint8``, ``augment.bgswap.photo_effects``), and procedural
+paper with folds (``augment.synth_lines.paper_background``). Each op here is a
 different kind of damage. Nothing under ``lr_model.train``, ``lr_model.data``
 or ``lr_model.augment`` may import this module; ``tests/test_unseen_aug.py``
 checks that.
@@ -72,19 +73,18 @@ def photocopy(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     return cv2.cvtColor(g, cv2.COLOR_GRAY2RGB)
 
 
-def crease(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """A fold across the line: a dark seam with a light edge beside it."""
-    h, w = img.shape[:2]
-    out = img.astype(np.float32)
-    x0 = rng.uniform(0.1, 0.9) * w
-    slope = rng.uniform(-0.3, 0.3)
-    xx = np.arange(w)[None, :] - (x0 + slope * np.arange(h)[:, None])
-    out *= (1 - 0.45 * np.exp(-(xx**2) / 4.0))[..., None]
-    out += (40 * np.exp(-((xx - 3) ** 2) / 6.0))[..., None]
-    return out.clip(0, 255).astype(np.uint8)
+def chroma_shift(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Cheap phone optics: red and blue channels shifted apart by 1-3 px."""
+    d = int(rng.integers(1, 4))
+    out = img.copy()
+    out[..., 0] = np.roll(img[..., 0], d, axis=1)
+    out[..., 2] = np.roll(img[..., 2], -d, axis=1)
+    if rng.random() < 0.5:
+        out[..., 0] = np.roll(out[..., 0], 1, axis=0)
+    return out
 
 
-OPS = (fax, motion_blur, odd_ink, screen_moire, photocopy, crease)
+OPS = (fax, motion_blur, odd_ink, screen_moire, photocopy, chroma_shift)
 
 
 def unseen_augment(img: np.ndarray, rng: np.random.Generator) -> tuple[np.ndarray, list[str]]:
