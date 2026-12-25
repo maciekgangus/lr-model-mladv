@@ -89,6 +89,7 @@ EXTRA_ROW_FILES = (
     "cenatav_es",
     "starwiz_ko",
     "icdar13_el",
+    "tohoku_ja",
 )
 
 

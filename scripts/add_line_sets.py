@@ -234,6 +234,48 @@ def icdar13_el(folder: Path) -> list[dict]:
     return rows
 
 
+def tohoku_ja(folder: Path, total: int = 30000) -> list[dict]:
+    """Postwar Japanese student-movement leaflets, 1960s-70s (Tohoku University,
+    CC0): ``transcriptions.csv`` gives every line's box, writing direction and a
+    printed (活字) or handwritten (手書き) flag. Only handwritten lines are cut,
+    at most ``total``, drawn from pages at random; vertical lines stay vertical
+    here and are turned upright by ``line_canvas``. Lines of one page share a
+    parent."""
+    import csv
+
+    by_image: dict[str, list[dict]] = {}
+    with (folder / "transcriptions.csv").open(encoding="utf-8-sig", newline="") as fh:
+        for r in csv.DictReader(fh):
+            if r["printed_handwritten"] == "手書き" and int(r["w"]) > 8 and int(r["h"]) > 8:
+                by_image.setdefault(r["image_filename"], []).append(r)
+    rng = np.random.default_rng(0)
+    rows, keep = [], []
+    for image in rng.permutation(sorted(by_image)):
+        keep.append(image)
+        if sum(len(by_image[i]) for i in keep) >= total:
+            break
+    (folder / "lines").mkdir(exist_ok=True)
+    with zipfile.ZipFile(folder / "images.zip") as z:
+        members = {Path(n).name: n for n in z.namelist()}
+        for image in sorted(keep):
+            name = members.get(image) or members.get(Path(image).with_suffix(".jpg").name)
+            if name is None:
+                continue
+            img = None
+            for r in by_image[image]:
+                path = f"lines/{r['line_uid'].replace(':', '_')}.jpg"
+                if not (folder / path).exists():
+                    if img is None:
+                        img = cv2.imdecode(np.frombuffer(z.read(name), np.uint8), cv2.IMREAD_COLOR)
+                    x, y, w, h = (int(r[k]) for k in ("x", "y", "w", "h"))
+                    crop = img[max(0, y) : y + h, max(0, x) : x + w]
+                    if crop.size == 0:
+                        continue
+                    cv2.imwrite(str(folder / path), crop, [cv2.IMWRITE_JPEG_QUALITY, 92])
+                rows.append({"path": path, "text": r["transcription"], "page": Path(image).stem})
+    return rows
+
+
 SETS = {
     "aida_fi": dict(
         language="fi",
@@ -270,6 +312,12 @@ SETS = {
         url="https://users.iit.demokritos.gr/~louloud/ICDAR2013WriterIdentificationComp/ (Wayback)",
         license="none stated",
         pick=icdar13_el,
+    ),
+    "tohoku_ja": dict(
+        language="ja",
+        url="https://zenodo.org/records/25528414",
+        license="cc0-1.0 (leaflet authors keep their rights)",
+        pick=tohoku_ja,
     ),
     "pl_forensic": dict(
         language="pl",
