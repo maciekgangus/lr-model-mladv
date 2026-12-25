@@ -115,8 +115,8 @@ def add(source: str) -> int:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("sources", nargs="*", default=list(SETS), choices=list(SETS))
-    for source in ap.parse_args().sources:
+    ap.add_argument("sources", nargs="*", help=f"default: all of {list(SETS)}")
+    for source in ap.parse_args().sources or list(SETS):
         print(source, add(source), "lines")
 
 
