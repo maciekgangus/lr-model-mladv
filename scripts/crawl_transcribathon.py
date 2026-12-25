@@ -65,12 +65,24 @@ def list_items(langs: set[str], cache: Path) -> dict[str, list[dict]]:
     return by_lang
 
 
+def story_is_modern(story: int, cache: dict[int, bool]) -> bool:
+    """Stories from the Europeana 1914-1918 and 1989 collections are 20th century."""
+    if story not in cache:
+        d = get(f"{API}/stories/{story}")
+        rec = (d or {}).get("data")
+        rec = rec[0] if isinstance(rec, list) and rec else rec or {}
+        ids = f"{rec.get('RecordId')} {rec.get('ExternalRecordId')} {rec.get('ImportName')}"
+        cache[story] = "/2020601/" in ids or "1989" in ids
+    return cache[story]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--langs", nargs="*", default=LANGS)
     ap.add_argument("--per-lang", type=int, default=1500)
     ap.add_argument("--per-story", type=int, default=40)
     a = ap.parse_args()
+    story_cache: dict[int, bool] = {}
     by_lang = list_items(set(a.langs), RAW / "tb_transcriptions.jsonl")
     for lang in a.langs:
         items = by_lang.get(lang, [])
@@ -102,16 +114,24 @@ def main() -> None:
             rec = (d or {}).get("data")
             rec = rec[0] if isinstance(rec, list) and rec else rec
             ok = isinstance(rec, dict)
-            year = 0
-            if ok and rec.get("DateStart"):
-                year = int(rec["DateStart"][:4])
-            hand = ok and any(p.get("Value") == "Handwritten" for p in rec.get("Properties") or [])
+            year = int(rec["DateStart"][:4]) if ok and rec.get("DateStart") else 0
+            cats = [
+                p.get("Value")
+                for p in (rec or {}).get("Properties") or []
+                if p.get("PropertyTypeName") == "Category"
+            ]
+            hand = ok and (not cats or "Handwritten" in cats)
             story = rec.get("StoryId") if ok else None
+            if ok and not year:
+                year = 1914 if story_is_modern(story, story_cache) else 0
             if not (hand and year >= 1900 and stories.get(story, 0) < a.per_story):
                 with (out / "skipped.jsonl").open("a") as fh:
                     fh.write(json.dumps({"item": t["item"]}) + "\n")
                 continue
-            link = json.loads(rec["ImageLink"])["@id"]
+            try:
+                link = json.loads(rec["ImageLink"])["@id"]
+            except (TypeError, ValueError, KeyError):
+                continue
             img = get(link if link.startswith("http") else "https://" + link, raw=True)
             if not img:
                 continue
