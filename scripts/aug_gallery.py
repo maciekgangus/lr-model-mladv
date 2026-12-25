@@ -20,7 +20,7 @@ import numpy as np
 
 from lr_model.augment import distort, mix
 from lr_model.augment.bgswap import BackgroundPool, photo_effects, swap_background
-from lr_model.data.dataset import augment_uint8
+from lr_model.data.dataset import augment_uint8, not_a_line
 from lr_model.data.preprocess import line_canvas
 
 H, W = 48, 768  # data.line_size of the line configs
@@ -42,7 +42,11 @@ def main() -> None:
         root = Path(args.root)
         rows = [json.loads(x) for x in open(root / "splits" / "train.jsonl", encoding="utf-8")]
         rows = sorted(
-            (r for r in rows if r["language"] == args.lang and r["source"] != "synth"),
+            (
+                r
+                for r in rows
+                if r["language"] == args.lang and r["source"] != "synth" and not not_a_line(r)
+            ),
             key=lambda r: r["image"],
         )
         first = rows[rng.integers(len(rows))]
