@@ -267,6 +267,10 @@ def main(argv: list[str] | None = None) -> int:
                         run_adv += adv.item()
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
+                if t.get("grad_clip"):
+                    torch.nn.utils.clip_grad_norm_(
+                        list(model.parameters()) + list(adv_head.parameters()), t["grad_clip"]
+                    )
                 opt.step()
                 sched.step()
                 run_ce += ce.item()
