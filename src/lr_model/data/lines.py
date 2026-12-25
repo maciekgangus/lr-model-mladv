@@ -70,7 +70,14 @@ DROP_SOURCES = {
     "pl_pages": "Russian-language records (Cyrillic) labelled pl",
 }
 # downloaded but never merged into the manifest
-EXTRA_ROW_FILES = ("ru_hw_pages", "th_hw_textdisjoint", "pl_pages", "hi_lines")
+EXTRA_ROW_FILES = (
+    "ru_hw_pages",
+    "th_hw_textdisjoint",
+    "pl_pages",
+    "hi_lines",
+    "aida_fi",  # scripts/add_line_sets.py
+    "haczech_cs",
+)
 
 
 # ---------------------------------------------------------------- cleaning
@@ -281,7 +288,7 @@ def build_source(src: str, rows: list[dict], pool, out_dir: Path) -> dict:
             out_rows.append(
                 {
                     "id": lid,
-                    "parent_id": row["id"],
+                    "parent_id": row.get("parent_id", row["id"]),  # page of a line source
                     "source": src,
                     "language": row["language"],
                     "split": row["split"],
@@ -317,6 +324,9 @@ def main(argv: list[str] | None = None) -> int:
         "--max-pages", type=int, default=1000, help="pages per page source (~25 lines each)"
     )
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument(
+        "--cpu-workers", type=int, default=None, help="line cleaning (default: half the CPUs)"
+    )
     ap.add_argument("--threads", type=int, default=4, help="CPU threads per detector worker")
     ap.add_argument("--det-model", default="PP-OCRv5_server_det")
     args = ap.parse_args(argv)
@@ -328,7 +338,7 @@ def main(argv: list[str] | None = None) -> int:
         Pool(
             args.workers, initializer=_init_det, initargs=(args.det_model, args.threads)
         ) as det_pool,
-        Pool(max(args.workers, os.cpu_count() // 2)) as cpu_pool,
+        Pool(args.cpu_workers or max(args.workers, os.cpu_count() // 2)) as cpu_pool,
     ):
         for src in todo:
             if kind_of(src) == "drop":

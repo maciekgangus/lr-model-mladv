@@ -40,7 +40,8 @@ def split_of(row: dict) -> str:
     return "train" if h < 0.9 else "val" if h < 0.95 else "test"
 
 
-def build(root: Path, seed: int = 0) -> dict:
+def build(root: Path, seed: int = 0, out_dir: Path | None = None) -> dict:
+    out_dir = out_dir or root / "splits"
     groups: dict[tuple[str, str, str], list[dict]] = defaultdict(list)
     for f in sorted((root / "rows").glob("*.jsonl")):
         for line in f.open(encoding="utf-8"):
@@ -52,12 +53,12 @@ def build(root: Path, seed: int = 0) -> dict:
     for (split, _, _), rows in sorted(groups.items()):
         rng.shuffle(rows)
         out[split] += rows[: CAPS[split]]
-    (root / "splits").mkdir(exist_ok=True)
+    out_dir.mkdir(exist_ok=True)
     report = {}
     for split in SPLITS:
         rows = out[split]
         rng.shuffle(rows)
-        with (root / "splits" / f"{split}.jsonl").open("w", encoding="utf-8") as fh:
+        with (out_dir / f"{split}.jsonl").open("w", encoding="utf-8") as fh:
             for r in rows:
                 fh.write(json.dumps(r, ensure_ascii=False) + "\n")
         per_lang = Counter(r["language"] for r in rows)
@@ -71,15 +72,16 @@ def build(root: Path, seed: int = 0) -> dict:
             }
             for lang, n in sorted(per_lang.items())
         }
-    (root / "splits" / "report.json").write_text(json.dumps(report, indent=1, ensure_ascii=False))
+    (out_dir / "report.json").write_text(json.dumps(report, indent=1, ensure_ascii=False))
     return report
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--root", default=str(OUT_DIR))
+    ap.add_argument("--out", default=None, help="splits folder (default: <root>/splits)")
     args = ap.parse_args(argv)
-    report = build(Path(args.root))
+    report = build(Path(args.root), out_dir=Path(args.out) if args.out else None)
     for split, langs in report.items():
         print(split, {lang: v["rows"] for lang, v in langs.items()})
     return 0
