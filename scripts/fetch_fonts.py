@@ -36,7 +36,20 @@ SCRIPTS = {
 }
 TREE = "https://api.github.com/repos/google/fonts/git/trees/main?recursive=1"
 ORDER = {"Handwriting": 0, "Display": 1}
-SKIP = re.compile(r"Code|Mono|Barcode|Icons|Symbols|Emoji|Flip|Wavefont|Redacted|Blank", re.I)
+# not text-like: codes, icons, pixel, hollow, glitch and 3D novelty faces
+SKIP = re.compile(
+    r"Code|Mono|Barcode|Icons|Symbols|Emoji|Flip|Wavefont|Redacted|Blank|Hollow|Glitch|Bubbles"
+    r"|Iso$|Puddles|Gemstones|Shadow|Pixel|Tiny5|Press Start|Handjet|Jaini|Wet Paint|Dirt|Outline"
+    r"|Inline|Stencil|Sixtyfour|Bitcount|Moirai|Bungee|Tektur|Silkscreen|Workbench|Nabla",
+    re.I,
+)
+# OFL handwriting-style faces outside Google Fonts: file -> (url, scripts)
+EXTRA = {
+    "LXGWWenKai.ttf": (
+        "https://github.com/lxgw/LxgwWenKai/releases/download/v1.530/LXGWWenKai-Regular.ttf",
+        ["han", "japanese", "latin", "cyrillic", "greek"],
+    ),
+}
 
 
 def fetch(url: str, ua: str = "Mozilla/4.0") -> bytes:
@@ -96,6 +109,14 @@ def main() -> None:
                 scripts[name] += [] if "latin" in scripts[name] else ["latin"]
             meta[name] = {"family": f["family"], "category": f["category"]}
         print(script, sum(1 for v in scripts.values() if script in v), flush=True)
+    for name, (url, subs) in EXTRA.items():
+        if not (out / name).exists():
+            (out / name).write_bytes(fetch(url, "lr-model"))
+        scripts[name] = subs
+        meta[name] = {"family": name[:-4], "category": "Handwriting"}
+    for f in out.glob("*.ttf"):  # faces dropped by SKIP since an earlier run
+        if f.name not in scripts:
+            f.unlink()
     (out / "fonts.json").write_text(json.dumps(scripts, indent=1, ensure_ascii=False))
     (out / "fonts_meta.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False))
 
