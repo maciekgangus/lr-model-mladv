@@ -238,15 +238,22 @@ def tohoku_ja(folder: Path, total: int = 30000) -> list[dict]:
     """Postwar Japanese student-movement leaflets, 1960s-70s (Tohoku University,
     CC0): ``transcriptions.csv`` gives every line's box, writing direction and a
     printed (活字) or handwritten (手書き) flag. Only handwritten lines are cut,
-    at most ``total``, drawn from pages at random; vertical lines stay vertical
-    here and are turned upright by ``line_canvas``. Lines of one page share a
-    parent."""
+    at most ``total``, drawn from pages at random; only horizontal lines.
+    Lines of one page share a parent."""
     import csv
 
     by_image: dict[str, list[dict]] = {}
     with (folder / "transcriptions.csv").open(encoding="utf-8-sig", newline="") as fh:
         for r in csv.DictReader(fh):
-            if r["printed_handwritten"] == "手書き" and int(r["w"]) > 8 and int(r["h"]) > 8:
+            # horizontal lines only: turning a vertical line on its side would lay
+            # every glyph sideways, a cue no other language has
+            horizontal = r["writing_direction_canonical"] == "horizontal"
+            if (
+                r["printed_handwritten"] == "手書き"
+                and horizontal
+                and int(r["w"]) > 8
+                and int(r["h"]) > 8
+            ):
                 by_image.setdefault(r["image_filename"], []).append(r)
     rng = np.random.default_rng(0)
     rows, keep = [], []
