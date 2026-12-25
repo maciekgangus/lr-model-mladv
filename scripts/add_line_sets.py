@@ -154,29 +154,33 @@ def pl_forensic(folder: Path) -> list[dict]:
 def cenatav_es(folder: Path) -> list[dict]:
     """CENATAV-HTR: Cuban Spanish forms, 187 writers, 2020s (no licence file).
 
-    ``gt/lines.txt`` gives every line as ``<form>-<n> x y w h words``; the line is
-    cut from ``handwritten_text/<writer>/<form>.png``. All lines of one writer
-    share a parent.
+    ``json/<form>.json`` gives the handwritten region and every line in the
+    coordinates of the whole form; ``handwritten_text/<writer>/<form>.png`` is
+    that region alone, so each line box is shifted by the region's corner. All
+    lines of one writer share a parent.
     """
     db = folder / "HTR_CENATAV_DB"
-    rows, forms = [], {}
+    rows = []
     (folder / "lines").mkdir(exist_ok=True)
-    for line in (db / "gt" / "lines.txt").read_text(encoding="latin-1").splitlines():
-        if line.startswith("#") or not line.strip():
+    for js in sorted((db / "json").glob("*.json")):
+        form = js.stem
+        writer = form.split("-")[0]
+        ann = json.loads(js.read_text(encoding="utf-8"))[0]["annotations"]
+        region = next((a["coordinates"] for a in ann if a["label"] == "handwritten_text"), None)
+        img = cv2.imread(str(db / "handwritten_text" / writer / f"{form}.png"))
+        if region is None or img is None:
             continue
-        lid, x, y, w, h, words = line.split(" ", 5)
-        x, y, w, h = map(int, (x, y, w, h))
-        form, writer = lid.rsplit("-", 1)[0], lid.split("-")[0]
-        path = f"lines/{lid}.png"
-        if not (folder / path).exists():
-            if form not in forms:
-                forms.clear()  # forms come in order; keep one in memory
-                forms[form] = cv2.imread(str(db / "handwritten_text" / writer / f"{form}.png"))
-            img = forms[form]
-            if img is None:
+        lines = [a for a in ann if a["label"] == "line"]
+        for n, a in enumerate(lines):
+            c = a["coordinates"]
+            x, y = int(c["x"] - region["x"]), int(c["y"] - region["y"])
+            crop = img[max(0, y) : y + int(c["height"]), max(0, x) : x + int(c["width"])]
+            if crop.shape[0] < 10 or crop.shape[1] < 20:
                 continue
-            cv2.imwrite(str(folder / path), img[max(0, y) : y + h, max(0, x) : x + w])
-        rows.append({"path": path, "text": words.replace("|", " "), "page": writer})
+            path = f"lines/{form}-{n:02d}.png"
+            if not (folder / path).exists():
+                cv2.imwrite(str(folder / path), crop)
+            rows.append({"path": path, "text": a["extra_label"].replace("|", " "), "page": writer})
     return rows
 
 
