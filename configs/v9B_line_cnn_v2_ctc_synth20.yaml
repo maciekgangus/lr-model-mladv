@@ -37,7 +37,7 @@ train:
   margin_warmup_epochs: 0
   supcon_weight: 0.5
   adv_weight: 0.25
-  ctc_weight: 0.3
+  ctc_weight: 0.08
   ctc_vocab_size: 300
   ema_decay: 0.999
   grad_clip: 2.0

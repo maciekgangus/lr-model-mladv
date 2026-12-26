@@ -270,6 +270,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         seq_c = model.net.backbone.attn[0].in_channels
         ctc_head = torch.nn.Linear(seq_c, len(ctc_vocab) + 1).to(device)
+        # Bias blank token (0) positive at init so initial CTC loss is ~10 instead of ~100
+        with torch.no_grad():
+            ctc_head.bias[0] = 2.0
     ema_decay = t.get("ema_decay", 0.0)
     ema_model = copy.deepcopy(model).eval() if ema_decay else None
     if ema_model is not None:
