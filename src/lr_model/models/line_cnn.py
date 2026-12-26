@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 
 def _conv_bn(cin: int, cout: int, stride=1, kernel=3, padding=1, groups=1) -> nn.Sequential:
@@ -67,3 +68,92 @@ class LineCNN(nn.Module):
         w = torch.sigmoid(self.where_text(z))  # (B, 1, W/2): which positions hold text
         # +1 position's worth of plain mean, so a line the model finds no text in still has a vector
         return ((z * w).sum(2) + z.mean(2)) / (w.sum(2) + 1.0)
+
+
+def _conv_gn(
+    cin: int, cout: int, stride=1, kernel=3, padding=1, groups=1, gn_groups: int = 8
+) -> nn.Sequential:
+    return nn.Sequential(
+        nn.Conv2d(cin, cout, kernel, stride, padding, groups=groups, bias=False),
+        nn.GroupNorm(gn_groups, cout),
+        nn.GELU(),
+    )
+
+
+class SEDilated1d(nn.Module):
+    """Residual depthwise-dilated 1D conv + pointwise mix + Squeeze-and-Excitation (GroupNorm)."""
+
+    def __init__(self, channels: int, dilation: int, gn_groups: int = 16, reduction: int = 4):
+        super().__init__()
+        self.depthwise = nn.Conv1d(
+            channels, channels, 3, padding=dilation, dilation=dilation, groups=channels, bias=False
+        )
+        self.norm1 = nn.GroupNorm(gn_groups, channels)
+        self.pointwise = nn.Conv1d(channels, channels, 1, bias=False)
+        self.norm2 = nn.GroupNorm(gn_groups, channels)
+        mid = max(channels // reduction, 16)
+        self.se = nn.Sequential(
+            nn.AdaptiveAvgPool1d(1),
+            nn.Conv1d(channels, mid, 1),
+            nn.GELU(),
+            nn.Conv1d(mid, channels, 1),
+            nn.Sigmoid(),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        h = F.gelu(self.norm1(self.depthwise(x)))
+        h = self.norm2(self.pointwise(h))
+        h = h * self.se(h)
+        return F.gelu(x + h)
+
+
+class LineCNNv2(nn.Module):
+    """Colour-invariant lightweight line reader (~1.03M backbone params at width=256).
+
+    Converts RGB to two scanner/paper-invariant channels per line:
+      1. per-line standardised luminance ``(g - mean) / std``,
+      2. local high-pass ``(g - avg_pool(g, 15)) / std`` (ink vs local paper).
+    Uses GroupNorm throughout (robust under domain shift) and Attentive Statistics
+    Pooling (weighted mean + weighted std along the width -> ``2 * width`` features).
+    """
+
+    def __init__(
+        self,
+        width: int = 256,
+        height: int = 48,
+        dilations: tuple[int, ...] = (1, 2, 4, 8, 16, 32, 1, 2),
+    ):
+        super().__init__()
+        if height % 8:
+            raise ValueError(f"height must be a multiple of 8, got {height}")
+        self.num_features = width * 2
+        self.stem = nn.Sequential(
+            _conv_gn(2, 48, stride=2, gn_groups=8),  # H/2 x W/2
+            _conv_gn(48, 96, stride=(2, 1), gn_groups=16),  # H/4 x W/2
+            _conv_gn(96, 160, stride=(2, 1), gn_groups=16),  # H/8 x W/2
+            nn.Conv2d(160, 160, (height // 8, 1), groups=160, bias=False),
+            nn.Conv2d(160, width, 1, bias=False),
+            nn.GroupNorm(16, width),
+            nn.GELU(),
+        )
+        self.body = nn.Sequential(*[SEDilated1d(width, d) for d in dilations])
+        self.attn = nn.Sequential(
+            nn.Conv1d(width, width // 4, 1),
+            nn.GELU(),
+            nn.Conv1d(width // 4, 1, 1),
+        )
+
+    @staticmethod
+    def _ink_features(x: torch.Tensor) -> torch.Tensor:
+        g = 0.299 * x[:, 0:1] + 0.587 * x[:, 1:2] + 0.114 * x[:, 2:3]
+        g_norm = (g - g.mean(dim=(2, 3), keepdim=True)) / (g.std(dim=(2, 3), keepdim=True) + 1e-4)
+        hp = g - F.avg_pool2d(g, kernel_size=15, stride=1, padding=7, count_include_pad=False)
+        hp_norm = hp / (hp.std(dim=(2, 3), keepdim=True) + 1e-4)
+        return torch.cat([g_norm, hp_norm], dim=1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        z = self.body(self.stem(self._ink_features(x)).mean(2))  # (B, C, W/2)
+        w = torch.softmax(self.attn(z), dim=2)  # (B, 1, W/2)
+        mean = (z * w).sum(dim=2)
+        var = ((z - mean.unsqueeze(2)).pow(2) * w).sum(dim=2).clamp(min=1e-5)
+        return torch.cat([mean, var.sqrt()], dim=1)

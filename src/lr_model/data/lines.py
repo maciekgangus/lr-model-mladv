@@ -47,7 +47,6 @@ PAGE_SOURCES = {
     "da_modern_pages",
     "hwr200_ru",
     "uk_hw_pages",
-    "ru_hw_pages",
     "khatt_paragraphs",
     "pl_pages",
     "ja_office_memo",
@@ -77,11 +76,12 @@ DROP_SOURCES = {
     "hi_lines": "printed text",
     "ko_notes": "partly printed forms, 9 images",
     "pl_pages": "Russian-language records (Cyrillic) labelled pl",
+    "ru_hw_pages": "duplicate of hwr200_ru (same photos)",
+    "th_hw_textdisjoint": "subset of thai_lines",
 }
 # downloaded but never merged into the manifest
 EXTRA_ROW_FILES = (
     "ru_hw_pages",
-    "th_hw_textdisjoint",
     "pl_pages",
     "hi_lines",
     "aida_fi",  # scripts/add_line_sets.py

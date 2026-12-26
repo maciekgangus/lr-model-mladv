@@ -46,8 +46,10 @@ HISTORICAL_SOURCES = (
     "da_diem",
     "de_kurrent",
     "el_manuscript",
+    "en_bentham",
     "es_hist",
     "et_lines",
+    "fr_belfort",
     "he_biblia",
     "kmnist",
     "lam_it",  # Muratori letters, 18th century

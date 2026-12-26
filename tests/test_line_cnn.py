@@ -6,13 +6,25 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from lr_model.data.preprocess import line_canvas  # noqa: E402
-from lr_model.models.line_cnn import LineCNN  # noqa: E402
+from lr_model.models.line_cnn import LineCNN, LineCNNv2  # noqa: E402
 
 
 def test_line_cnn_gives_one_vector_per_line_of_any_width():
     net = LineCNN(width=32).eval()
     for w in (64, 768):
         assert net(torch.rand(2, 3, 48, w)).shape == (2, 32)
+
+
+def test_line_cnn_v2_shape_invariance_and_budget():
+    net = LineCNNv2().eval()
+    n_params = sum(p.numel() for p in net.parameters())
+    assert n_params < 1_500_000, f"LineCNNv2 too large: {n_params}"
+    x = torch.rand(2, 3, 48, 256)
+    y1 = net(x)
+    assert y1.shape == (2, net.num_features)
+    # Affine brightness/contrast shift must produce near-identical features
+    y2 = net(x * 1.8 + 0.5)
+    assert torch.allclose(y1, y2, atol=1e-3, rtol=1e-3)
 
 
 def test_line_canvas_crops_long_lines_and_pads_short_ones():
