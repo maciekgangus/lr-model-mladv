@@ -110,8 +110,9 @@ def fill_mask(img: np.ndarray, max_share: float = 0.6) -> np.ndarray:
     """Bool mask of the constant fill around a polygon-masked crop.
 
     Fill = near-black or near-white pixels (all channels, JPEG-tolerant) connected to
-    the image border. A share above ``max_share`` is the paper itself (clean
-    white scans), so nothing is returned as fill then.
+    the image border. Each polarity is checked against ``max_share`` separately so
+    a white scan with black polygon corners drops the white paper (> max_share)
+    while still masking out the black polygon corners.
     """
     lo = (img <= 20).all(2) if img.ndim == 3 else img <= 20
     hi = (img >= 232).all(2) if img.ndim == 3 else img >= 232
@@ -121,8 +122,10 @@ def fill_mask(img: np.ndarray, max_share: float = 0.6) -> np.ndarray:
         border = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
         border = border[border > 0]
         if len(border):
-            out |= np.isin(lab, border)
-    if out.mean() > max_share:
+            comp = np.isin(lab, border)
+            if comp.mean() <= max_share:
+                out |= comp
+    if not out.any() or out.mean() > max_share:
         return np.zeros_like(out)
     return cv2.dilate(out.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
 

@@ -24,6 +24,19 @@ def test_polygon_fill_is_found_and_painted_over():
     assert out.min() > 0 or (out == 0).mean() < 0.01  # the black frame does not survive
 
 
+def test_black_polygon_fill_on_white_paper_is_removed():
+    """Regression test for catmus_modern_hw: white scan (>60%) + black polygon corners."""
+    img = np.full((80, 400, 3), 250, np.uint8)
+    for x0 in (40, 150, 260):
+        img[30:50, x0 : x0 + 80] = 60
+    img[:12, :120] = 0  # black polygon triangle touching top-left border
+    mask = fill_mask(img)
+    assert mask[:12, :120].all()
+    assert not mask[40, 20]  # white paper is NOT masked
+    out = clean_crop(img)
+    assert out is not None and (out <= 20).mean() < 0.01
+
+
 def test_crop_is_trimmed_to_the_ink():
     out = clean_crop(_line_on_paper())
     h, w = out.shape[:2]

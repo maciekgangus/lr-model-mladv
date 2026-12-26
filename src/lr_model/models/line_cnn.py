@@ -151,9 +151,13 @@ class LineCNNv2(nn.Module):
         hp_norm = hp / (hp.std(dim=(2, 3), keepdim=True) + 1e-4)
         return torch.cat([g_norm, hp_norm], dim=1)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward_seq(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return ``(pooled_feature, seq_feature)`` where ``seq_feature`` is ``(B, C, W/2)``."""
         z = self.body(self.stem(self._ink_features(x)).mean(2))  # (B, C, W/2)
         w = torch.softmax(self.attn(z), dim=2)  # (B, 1, W/2)
         mean = (z * w).sum(dim=2)
         var = ((z - mean.unsqueeze(2)).pow(2) * w).sum(dim=2).clamp(min=1e-5)
-        return torch.cat([mean, var.sqrt()], dim=1)
+        return torch.cat([mean, var.sqrt()], dim=1), z
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.forward_seq(x)[0]

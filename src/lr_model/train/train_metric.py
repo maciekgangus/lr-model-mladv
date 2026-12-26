@@ -20,11 +20,12 @@ Same data pipeline, splits, cache and checkpoint format as
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import math
 import random
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 import yaml
 
@@ -109,17 +110,66 @@ def same_language_source_mask(rows: list[dict], label_of: dict, src_ids: dict):
 
 
 class _WithIndex:
-    """Dataset wrapper returning (image, label, index)."""
+    """Dataset wrapper returning (image, label, index[, ctc_text])."""
 
     def __init__(self, ds):
         self.ds = ds
+        self.with_ctc = getattr(ds, "return_ctc_text", False)
 
     def __len__(self):
         return len(self.ds)
 
     def __getitem__(self, i):
+        if self.with_ctc:
+            x, y, txt = self.ds[i]
+            return x, y, i, txt
         x, y = self.ds[i]
         return x, y, i
+
+
+def build_ctc_vocab(rows: list[dict], max_chars: int = 300) -> dict[str, int]:
+    """Top ``max_chars`` characters from training transcriptions (1-indexed; 0 = CTC blank)."""
+    counts: Counter[str] = Counter()
+    for r in rows:
+        txt = (r.get("text") or "").strip()
+        if txt:
+            counts.update(txt)
+    return {ch: idx + 1 for idx, (ch, _) in enumerate(counts.most_common(max_chars))}
+
+
+def ctc_aux_loss(seq_feat, texts: list[str], ctc_head, vocab: dict[str, int]):
+    """Character-level CTC loss on ``seq_feat`` (B, C, T) for samples with intact text."""
+    import torch
+    import torch.nn.functional as F
+
+    t_steps = seq_feat.shape[2]
+    keep_idx, targets, target_lens = [], [], []
+    for i, txt in enumerate(texts):
+        if not txt:
+            continue
+        enc = [vocab[ch] for ch in txt if ch in vocab]
+        if 2 <= len(enc) <= min(120, t_steps // 2) and len(enc) >= 0.7 * len(txt):
+            keep_idx.append(i)
+            targets.extend(enc)
+            target_lens.append(len(enc))
+    if not keep_idx:
+        return seq_feat.sum() * 0.0
+    sub = seq_feat[keep_idx].float().permute(2, 0, 1)  # (T, B', C)
+    log_probs = F.log_softmax(ctc_head(sub), dim=2)
+    in_lens = torch.full((len(keep_idx),), t_steps, dtype=torch.long, device=seq_feat.device)
+    t_tensor = torch.tensor(targets, dtype=torch.long, device=seq_feat.device)
+    t_lens = torch.tensor(target_lens, dtype=torch.long, device=seq_feat.device)
+    return F.ctc_loss(log_probs, t_tensor, in_lens, t_lens, blank=0, zero_infinity=True)
+
+
+def update_ema(ema_model, model, decay: float) -> None:
+    import torch
+
+    with torch.no_grad():
+        for p_ema, p in zip(ema_model.parameters(), model.parameters()):
+            p_ema.lerp_(p, 1.0 - decay)
+        for b_ema, b in zip(ema_model.buffers(), model.buffers()):
+            b_ema.copy_(b)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -210,18 +260,37 @@ def main(argv: list[str] | None = None) -> int:
         torch.nn.GELU(),
         torch.nn.Linear(256, len(src_ids)),
     ).to(device)
-    print(f"source adversary weight={w_adv}, multi-source languages={int(multi.sum())}", flush=True)
+    # optional auxiliary CTC head (training only, dropped at inference -> 0 overhead)
+    w_ctc = t.get("ctc_weight", 0.0)
+    ctc_vocab = build_ctc_vocab(train_ds.rows, t.get("ctc_vocab_size", 300)) if w_ctc else {}
+    ctc_head = None
+    if w_ctc:
+        assert hasattr(model.net.backbone, "forward_seq"), (
+            "ctc_weight requires backbone.forward_seq"
+        )
+        seq_c = model.net.backbone.attn[0].in_channels
+        ctc_head = torch.nn.Linear(seq_c, len(ctc_vocab) + 1).to(device)
+    ema_decay = t.get("ema_decay", 0.0)
+    ema_model = copy.deepcopy(model).eval() if ema_decay else None
+    if ema_model is not None:
+        for q in ema_model.parameters():
+            q.requires_grad_(False)
+    print(
+        f"source adversary weight={w_adv}, multi-source languages={int(multi.sum())}, "
+        f"ctc_weight={w_ctc} (vocab={len(ctc_vocab)}), ema_decay={ema_decay}",
+        flush=True,
+    )
     head_params = list(model.net.proj.parameters()) + [model.net.prototypes]
     head_ids = {id(q) for q in head_params}
     body = [q for q in model.parameters() if id(q) not in head_ids]
-    opt = torch.optim.AdamW(
-        [
-            {"params": body, "lr": t["lr"]},
-            {"params": head_params, "lr": t["lr"] * 10},
-            {"params": list(adv_head.parameters()), "lr": t["lr"] * 10},
-        ],
-        weight_decay=t.get("weight_decay", 0.05),
-    )
+    opt_groups = [
+        {"params": body, "lr": t["lr"]},
+        {"params": head_params, "lr": t["lr"] * 10},
+        {"params": list(adv_head.parameters()), "lr": t["lr"] * 10},
+    ]
+    if ctc_head is not None:
+        opt_groups.append({"params": list(ctc_head.parameters()), "lr": t["lr"] * 10})
+    opt = torch.optim.AdamW(opt_groups, weight_decay=t.get("weight_decay", 0.05))
     total, warm = steps * t["epochs"], int(steps * t.get("warmup_epochs", 1))
     sched = torch.optim.lr_scheduler.LambdaLR(
         opt,
@@ -242,19 +311,34 @@ def main(argv: list[str] | None = None) -> int:
         for epoch in range(t["epochs"]):
             model.train()
             adv_head.train()
-            run_ce = run_sc = run_adv = 0.0
+            if ctc_head is not None:
+                ctc_head.train()
+            run_ce = run_sc = run_adv = run_ctc = 0.0
             te = time.time()
-            for step, (x, y, idx) in enumerate(train_dl):
+            for step, batch in enumerate(train_dl):
+                if ctc_head is not None:
+                    x, y, idx, ctc_texts = batch
+                else:
+                    x, y, idx = batch
+                    ctc_texts = None
                 x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
                 src = row_src[idx].to(device)
                 with torch.autocast("cuda", dtype=torch.bfloat16, enabled=use_amp):
-                    feats = model.net.backbone((x.float() - model.mean) / model.std)
+                    inp = (x.float() - model.mean) / model.std
+                    if ctc_head is not None:
+                        feats, seq_feat = model.net.backbone.forward_seq(inp)
+                    else:
+                        feats, seq_feat = model.net.backbone(inp), None
                 z = F.normalize(model.net.proj(feats.float()), dim=1)
                 gstep = epoch * steps + step
                 m = margin * min(1.0, gstep / margin_warm) if margin_warm else margin
                 ce = F.cross_entropy(arcface_logits(model.net.cosine(z), y, m, scale), y)
                 sc = cross_source_supcon(z, y, src, temp)
                 loss = ce + w_sup * sc
+                if ctc_head is not None and ctc_texts is not None:
+                    ctc = ctc_aux_loss(seq_feat, list(ctc_texts), ctc_head, ctc_vocab)
+                    loss = loss + w_ctc * ctc
+                    run_ctc += ctc.item()
                 if w_adv:
                     prog = (epoch * steps + step) / max(total, 1)
                     lam = 2.0 / (1.0 + math.exp(-10 * prog)) - 1.0  # DANN ramp 0 -> 1
@@ -268,10 +352,13 @@ def main(argv: list[str] | None = None) -> int:
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 if t.get("grad_clip"):
-                    torch.nn.utils.clip_grad_norm_(
-                        list(model.parameters()) + list(adv_head.parameters()), t["grad_clip"]
-                    )
+                    all_p = list(model.parameters()) + list(adv_head.parameters())
+                    if ctc_head is not None:
+                        all_p += list(ctc_head.parameters())
+                    torch.nn.utils.clip_grad_norm_(all_p, t["grad_clip"])
                 opt.step()
+                if ema_model is not None:
+                    update_ema(ema_model, model, ema_decay)
                 sched.step()
                 run_ce += ce.item()
                 run_sc += sc.item()
@@ -279,15 +366,18 @@ def main(argv: list[str] | None = None) -> int:
                     print(
                         f"  ep{epoch} {step + 1}/{steps} ce={run_ce / (step + 1):.4f} "
                         f"supcon={run_sc / (step + 1):.4f} adv={run_adv / (step + 1):.4f} "
+                        f"ctc={run_ctc / (step + 1):.4f} "
                         f"{(step + 1) * p * k / (time.time() - te):.0f} img/s",
                         flush=True,
                     )
-            y_true, y_pred, top3 = predict(model, val_dl, device, torch, use_amp)
+            eval_model = ema_model if ema_model is not None else model
+            y_true, y_pred, top3 = predict(eval_model, val_dl, device, torch, use_amp)
             val = compute_metrics(y_true, y_pred, langs, top3, len(y_true))
             rec = {
                 "epoch": epoch,
                 "ce": round(run_ce / steps, 4),
                 "supcon": round(run_sc / steps, 4),
+                "ctc": round(run_ctc / steps, 4),
                 "val_acc": round(sum(a == b for a, b in zip(y_true, y_pred)) / len(y_true), 4),
                 "val_macro_f1": val["macro_f1"],
                 "epoch_secs": round(time.time() - te, 1),
@@ -296,10 +386,14 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(rec), flush=True)
             mf.write(json.dumps(rec) + "\n")
             mf.flush()
-            save_ckpt(run_dir / "checkpoints" / "last.pt", model, cfg, langs, epoch, rec, torch)
+            save_ckpt(
+                run_dir / "checkpoints" / "last.pt", eval_model, cfg, langs, epoch, rec, torch
+            )
             if val["macro_f1"] > best_f1:
                 best_f1 = val["macro_f1"]
-                save_ckpt(run_dir / "checkpoints" / "best.pt", model, cfg, langs, epoch, rec, torch)
+                save_ckpt(
+                    run_dir / "checkpoints" / "best.pt", eval_model, cfg, langs, epoch, rec, torch
+                )
     print(f"done: best val macro-F1={best_f1:.4f} -> {run_dir}")
     return 0
 

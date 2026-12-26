@@ -206,6 +206,8 @@ def build_datasets(cfg: TrainConfig, splits=("train", "val"), langs: list[str] |
             distort_p=cfg.train.get("distort_p", 0.0),
             mix_p=cfg.train.get("mix_p", 0.0),
             era_swap_p=cfg.train.get("era_swap_p", 0.0),
+            cross_source_mix=cfg.train.get("cross_source_mix", False),
+            return_ctc_text=bool(name == "train" and cfg.train.get("ctc_weight", 0.0)),
             line_size=cfg.data.get("line_size"),
             bg_dir=resolve_dir(cfg.data.get("bg_dir", "data/processed/backgrounds")),
             font_dirs=[resolve_dir(d) for d in cfg.data.get("font_dirs", [])],

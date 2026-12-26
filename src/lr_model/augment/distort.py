@@ -107,7 +107,9 @@ def upside_down(img: np.ndarray) -> np.ndarray:
     return img[::-1, ::-1].copy()
 
 
-def distort_line(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+def distort_line(
+    img: np.ndarray, rng: np.random.Generator, allow_upside_down: bool = True
+) -> np.ndarray:
     if rng.random() < 0.4:
         img = stroke_width(img, rng)
     if rng.random() < 0.25:
@@ -122,6 +124,6 @@ def distort_line(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         img = skew(img, rng)
     if rng.random() < 0.2:
         img = low_res(img, rng)
-    if rng.random() < 0.1:
+    if allow_upside_down and rng.random() < 0.1:
         img = upside_down(img)
     return img

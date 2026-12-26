@@ -43,3 +43,26 @@ def test_chain_words_concatenates_with_gaps():
     out = chain_words(words, np.random.default_rng(0))
     assert out.shape[0] == 96
     assert out.shape[1] > 4 * 120
+
+
+def test_ctc_aux_loss_and_ema_step():
+    import copy
+
+    from lr_model.train.train_metric import build_ctc_vocab, ctc_aux_loss, update_ema
+
+    net = LineCNNv2()
+    x = torch.rand(2, 3, 48, 256)
+    pooled, seq = net.forward_seq(x)
+    assert pooled.shape == (2, net.num_features)
+    assert seq.shape == (2, 256, 128)
+    vocab = build_ctc_vocab([{"text": "hello world"}, {"text": "bonjour"}], max_chars=50)
+    head = torch.nn.Linear(256, len(vocab) + 1)
+    loss = ctc_aux_loss(seq, ["hello", ""], head, vocab)
+    assert loss.isfinite() and loss.item() > 0
+    loss.backward()
+    ema = copy.deepcopy(net).eval()
+    with torch.no_grad():
+        for p in net.parameters():
+            p.add_(1.0)
+    update_ema(ema, net, decay=0.9)
+    assert not torch.allclose(next(ema.parameters()), next(net.parameters()))

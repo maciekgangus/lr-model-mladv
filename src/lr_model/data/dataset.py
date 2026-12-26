@@ -169,6 +169,8 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         line_size: tuple[int, int] | None = None,
         mix_p: float = 0.0,
         era_swap_p: float = 0.0,
+        cross_source_mix: bool = False,
+        return_ctc_text: bool = False,
         font_dirs: list[str | Path] | None = None,
     ) -> None:
         require_torch()
@@ -188,13 +190,18 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         self.distort_p = distort_p if train else 0.0
         self.mix_p = mix_p if train else 0.0
         self.era_swap_p = era_swap_p
+        self.cross_source_mix = cross_source_mix and train
+        self.return_ctc_text = return_ctc_text and train
         # splice and bleed-through partners: real lines of the same language and
-        # source, so the joined halves share paper, pen and scale; a synthetic line
-        # is never pasted into a real one
+        # source (and per-language pools when cross_source_mix is enabled)
         self._mates: dict[tuple[str, str], list[int]] = {}
+        self._lang_sources: dict[str, dict[str, list[int]]] = {}
         for i, r in enumerate(self.rows):
             if r.get("source") not in ("synth", SYNTH_V2):
                 self._mates.setdefault((r["language"], r["source"]), []).append(i)
+                self._lang_sources.setdefault(r["language"], {}).setdefault(r["source"], []).append(
+                    i
+                )
         # (height, width): the whole line at a fixed height instead of a folded square
         self.line_size = tuple(line_size) if line_size else None
         self._pool = None  # BackgroundPool, opened lazily in each worker
@@ -214,14 +221,33 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
     def labels(self) -> list[int]:
         return [self.langs[r["language"]] for r in self.rows]
 
+    def _pick_mix_partner(self, row: dict, rng: np.random.Generator) -> np.ndarray | None:
+        """Pick a partner real line for mix_line; crosses sources when cross_source_mix is on."""
+        lang, src = row["language"], row["source"]
+        pool: list[int] = []
+        if self.cross_source_mix and rng.random() < 0.5:
+            other_srcs = [s for s in self._lang_sources.get(lang, {}) if s != src]
+            if other_srcs:
+                chosen_src = other_srcs[int(rng.integers(len(other_srcs)))]
+                pool = self._lang_sources[lang][chosen_src]
+        if not pool:
+            pool = self._mates.get((lang, src), [])
+        if not pool:
+            return None
+        return load_row_image(self.rows[pool[int(rng.integers(len(pool)))]], self.root)
+
     def _load(
         self, row: dict, rng: np.random.Generator | None = None, bleed: bool = True
-    ) -> np.ndarray:
+    ) -> tuple[np.ndarray, str]:
         if self.line_size:
             synth = row.get("source") == SYNTH_V2
-            raw = self._render(row, rng) if synth else load_row_image(row, self.root)
+            if synth:
+                raw, ctc_text = self._render(row, rng)
+            else:
+                raw = load_row_image(row, self.root)
+                ctc_text = (row.get("text") or "").strip()
             if raw is None:
-                return np.full((*self.line_size, 3), 127, np.uint8)
+                return np.full((*self.line_size, 3), 127, np.uint8), ""
             real = row.get("source") not in ("synth", SYNTH_V2)
             # Word sources (matan_he_words, iiit_hw_words_hi, pl_forensic, starwiz_ko):
             # chain 3-6 words of the same source into a full line (~85% of draws) so the
@@ -236,45 +262,52 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
                 if len(mates) > 1:
                     n_extra = int(rng.integers(2, 6))
                     extras = [raw]
+                    extra_texts = [ctc_text] if ctc_text else []
                     for mi in rng.choice(mates, size=min(n_extra, len(mates)), replace=False):
-                        w_im = load_row_image(self.rows[int(mi)], self.root)
+                        mrow = self.rows[int(mi)]
+                        w_im = load_row_image(mrow, self.root)
                         if w_im is not None:
                             extras.append(w_im)
+                            mt = (mrow.get("text") or "").strip()
+                            if mt:
+                                extra_texts.append(mt)
                     raw = chain_words(extras, rng)
+                    ctc_text = " ".join(extra_texts) if len(extra_texts) == len(extras) else ""
             if real and rng is not None and self.mix_p and rng.random() < self.mix_p:
                 from lr_model.augment.mix import mix_line
 
-                mates = self._mates.get((row["language"], row["source"]), [])
-                other = (
-                    load_row_image(self.rows[mates[rng.integers(len(mates))]], self.root)
-                    if mates
-                    else None
-                )
+                other = self._pick_mix_partner(row, rng)
                 raw = mix_line(raw, other, rng, bleed)
+                ctc_text = ""  # splice/shuffle breaks exact text alignment
             if rng is not None and self.distort_p and rng.random() < self.distort_p:
                 from lr_model.augment.distort import distort_line
 
-                raw = distort_line(raw, rng)
-            return line_canvas(raw, *self.line_size, rng)
+                allow_flip = not bool(self.return_ctc_text and ctc_text)
+                raw = distort_line(raw, rng, allow_upside_down=allow_flip)
+            # CTC target is only valid if the full line fits inside line_size[1] (not cropped)
+            lh, lw = self.line_size
+            if ctc_text and round(raw.shape[1] * lh / max(raw.shape[0], 1)) > lw:
+                ctc_text = ""
+            return line_canvas(raw, lh, lw, rng), ctc_text
         if rng is not None and self.distort_p and rng.random() < self.distort_p:
             from lr_model.augment.distort import distort_line
 
             raw = load_row_image(row, self.root)
             if raw is not None:
-                return preprocess_bgr(distort_line(raw, rng), self.image_size, self.page_mode)
+                return preprocess_bgr(distort_line(raw, rng), self.image_size, self.page_mode), ""
         if self.cache_dir is not None:
             from lr_model.data.cache import cache_path
 
             p = cache_path(row, self.cache_dir)
             img = cv2.imread(str(p), cv2.IMREAD_COLOR)
             if img is not None and img.shape[0] == self.image_size:
-                return cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+                return cv2.cvtColor(img, cv2.COLOR_BGR2RGB), ""
         img = preprocess_row(row, self.root, self.image_size, self.page_mode)
         if img is None:  # unreadable image -> grey placeholder, keep training alive
             img = np.full((self.image_size, self.image_size, 3), 127, np.uint8)
-        return img
+        return img, ""
 
-    def _render(self, row: dict, rng: np.random.Generator | None) -> np.ndarray | None:
+    def _render(self, row: dict, rng: np.random.Generator | None) -> tuple[np.ndarray | None, str]:
         from lr_model.augment.synth_lines import handwriting_fonts, line_text, render_synth_line_v2
 
         if self._fonts is None:
@@ -287,18 +320,19 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         texts = self._texts[row["language"]]
         text = row["text"]
         for _ in range(6):
-            img = render_synth_line_v2(line_text(text, rng), row["language"], self._fonts, rng)
+            lt = line_text(text, rng)
+            img = render_synth_line_v2(lt, row["language"], self._fonts, rng)
             if img is not None:
-                return img
+                return img, lt
             text = texts[int(rng.integers(len(texts)))]
-        return None
+        return None, ""
 
     def __getitem__(self, idx: int):
         row = self.rows[idx]
         seed = None if self.seed is None else (self.seed, idx)
         rng = np.random.default_rng(seed) if self.train else None
         swap = self.train and self.bg_swap_p and rng.random() < self.bg_swap_p
-        img = self._load(row, rng, bleed=not swap)
+        img, ctc_text = self._load(row, rng, bleed=not swap)
         if self.train:
             if swap:
                 from lr_model.augment.bgswap import BackgroundPool, swap_background
@@ -311,6 +345,8 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
                 img = swap_background(img, self._pool, rng, self.restyle_p, era)
             img = augment_uint8(img, rng)
         tensor = torch.from_numpy(np.ascontiguousarray(img.transpose(2, 0, 1)))
+        if self.return_ctc_text:
+            return tensor, self.langs[row["language"]], ctc_text
         return tensor, self.langs[row["language"]]
 
 

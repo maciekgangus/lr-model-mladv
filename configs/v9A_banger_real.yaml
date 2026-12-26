@@ -1,0 +1,51 @@
+# v9A: Banger real-only stack — LineCNNv2 + Auxiliary CTC (0 ms at inference!)
+# + cross-source splice + word chaining + DANN + EMA weights + 55 epochs.
+seed: 42
+run_name: v9A_banger_real
+
+data:
+  root: data/lines_v2
+  splits_dir: data/lines_v2/splits_v4
+  exclude_languages: [nl, uk, th]
+  exclude_sources: [synth]
+  languages: [ar, cs, da, de, el, en, es, et, fi, fr, he, hi, it, ja, ko, pl, pt, ru, sv, vi, zh, nl, uk, th]
+  synth: none
+  image_size: 384
+  line_size: [48, 768]
+  use_cache: false
+
+model:
+  name: metric
+  backbone: line_cnn_v2
+  pretrained: false
+  emb_dim: 128
+  scale: 30.0
+
+train:
+  epochs: 55
+  steps_per_epoch: 800
+  p_langs: 21
+  k_per_lang: 8
+  lr: 5.0e-4
+  weight_decay: 5.0e-2
+  warmup_epochs: 1
+  margin: 0.0
+  margin_warmup_epochs: 0
+  supcon_weight: 0.5
+  adv_weight: 0.25
+  ctc_weight: 0.3
+  ctc_vocab_size: 300
+  ema_decay: 0.999
+  grad_clip: 2.0
+  temperature: 0.1
+  augment: true
+  distort_p: 0.7
+  bg_swap_p: 0.5
+  era_swap_p: 0.5
+  mix_p: 0.5
+  cross_source_mix: true
+  num_workers: 16
+  batch_size: 128
+  amp: true
+
+wandb: false
