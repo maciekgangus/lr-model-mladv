@@ -7,6 +7,12 @@ has them; those lines are left out of the queries). Writes
 ``<run>/eval_frozen.json``, ``<run>/eval_frozen.md`` and one confusion matrix
 per version.
 
+With ``--all-shots`` the seen languages get few-shot prototypes too (``--shots``
+clean lines from their known sources), so that every language competes on the
+same footing; this matters for runs whose learned prototypes sit away from real
+lines, such as those trained partly on synthetic lines. Outputs then end in
+``_shots``.
+
 Headline numbers, per version (clean / train_aug / unseen):
 * ``unseen_archive``: mean over languages of the accuracy on sources the run
   never trained on;
@@ -45,7 +51,9 @@ def main() -> None:
     ap.add_argument("--eval", default="data/eval_v1")
     ap.add_argument("--shots", type=int, default=5)
     ap.add_argument("--batch-size", type=int, default=256)
+    ap.add_argument("--all-shots", action="store_true")
     a = ap.parse_args()
+    tag = "_shots" if a.all_shots else ""
 
     import torch
 
@@ -85,20 +93,26 @@ def main() -> None:
     rng = np.random.default_rng(0)
     unseen = sorted({r["language"] for r in rows} - set(seen))
     support: set[int] = set()
-    extra = []
-    for lang in unseen:
+
+    def shot_proto(lang: str, pool) -> np.ndarray:
         by_src = defaultdict(list)
         for i, r in enumerate(rows):
-            if r["language"] == lang:
+            if r["language"] == lang and pool(r):
                 by_src[r["source"]].append(i)
         picks: list[int] = []
         while len(picks) < a.shots and any(by_src.values()):
             for ix in by_src.values():
                 if ix and len(picks) < a.shots:
                     picks.append(ix.pop(int(rng.integers(len(ix)))))
-        support |= set(picks)
+        support.update(picks)
         p = emb["clean"][picks].mean(0)
-        extra.append(p / np.linalg.norm(p))
+        return p / np.linalg.norm(p)
+
+    if a.all_shots:
+        protos = np.array(
+            [shot_proto(lang, lambda r: r["part"] == "known_source") for lang in seen]
+        )
+    extra = [shot_proto(lang, lambda r: True) for lang in unseen]
     labels = seen + unseen
     all_protos = np.concatenate([protos, np.array(extra)]) if extra else protos
     q = [i for i in range(len(rows)) if i not in support]
@@ -115,7 +129,8 @@ def main() -> None:
     lines = [
         f"# Frozen evaluation: {run.name}",
         "",
-        f"{len(qrows)} lines; few-shot ({a.shots} clean lines) for {', '.join(unseen)}",
+        f"{len(qrows)} lines; few-shot ({a.shots} clean lines) for "
+        + ("every language" if a.all_shots else ", ".join(unseen)),
         "",
     ]
     lines += [
@@ -200,7 +215,7 @@ def main() -> None:
             ax.set_ylabel("true")
             ax.set_title(f"{run.name}, {v} (row-normalised)")
             fig.tight_layout()
-            fig.savefig(run / f"confusion_frozen_{v}.png", dpi=100)
+            fig.savefig(run / f"confusion_frozen{tag}_{v}.png", dpi=100)
             plt.close(fig)
         except ImportError:
             pass
@@ -222,8 +237,8 @@ def main() -> None:
     lines += [f"- {k} -> {x}" for k, x in sorted(clean["top_confusion"].items())]
     lines += ["", "## Per source (clean)", "", "| part/source/language | acc |", "|---|---|"]
     lines += [f"| {k} | {x:.3f} |" for k, x in clean["per_source"].items()]
-    (run / "eval_frozen.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
-    (run / "eval_frozen.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (run / f"eval_frozen{tag}.json").write_text(json.dumps(report, indent=1), encoding="utf-8")
+    (run / f"eval_frozen{tag}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines[:10]))
 
 
