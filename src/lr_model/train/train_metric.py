@@ -162,12 +162,13 @@ def ctc_aux_loss(seq_feat, texts: list[str], ctc_head, vocab: dict[str, int]):
     return F.ctc_loss(log_probs, t_tensor, in_lens, t_lens, blank=0, zero_infinity=True)
 
 
-def update_ema(ema_model, model, decay: float) -> None:
+def update_ema(ema_model, model, decay: float, step: int | None = None) -> None:
     import torch
 
+    d = min(decay, (1 + step) / (10 + step)) if step is not None else decay
     with torch.no_grad():
         for p_ema, p in zip(ema_model.parameters(), model.parameters()):
-            p_ema.lerp_(p, 1.0 - decay)
+            p_ema.lerp_(p, 1.0 - d)
         for b_ema, b in zip(ema_model.buffers(), model.buffers()):
             b_ema.copy_(b)
 
@@ -361,7 +362,7 @@ def main(argv: list[str] | None = None) -> int:
                     torch.nn.utils.clip_grad_norm_(all_p, t["grad_clip"])
                 opt.step()
                 if ema_model is not None:
-                    update_ema(ema_model, model, ema_decay)
+                    update_ema(ema_model, model, ema_decay, gstep)
                 sched.step()
                 run_ce += ce.item()
                 run_sc += sc.item()

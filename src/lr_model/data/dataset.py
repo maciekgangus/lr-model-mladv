@@ -262,7 +262,8 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
                 if len(mates) > 1:
                     n_extra = int(rng.integers(2, 6))
                     extras = [raw]
-                    extra_texts = [ctc_text] if ctc_text else []
+                    is_rtl = row["language"] in ("ar", "he")
+                    extra_texts = [ctc_text[::-1] if is_rtl else ctc_text] if ctc_text else []
                     for mi in rng.choice(mates, size=min(n_extra, len(mates)), replace=False):
                         mrow = self.rows[int(mi)]
                         w_im = load_row_image(mrow, self.root)
@@ -270,9 +271,12 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
                             extras.append(w_im)
                             mt = (mrow.get("text") or "").strip()
                             if mt:
-                                extra_texts.append(mt)
+                                extra_texts.append(mt[::-1] if is_rtl else mt)
                     raw = chain_words(extras, rng)
                     ctc_text = " ".join(extra_texts) if len(extra_texts) == len(extras) else ""
+            elif ctc_text and row["language"] in ("ar", "he"):
+                # RTL scripts run right-to-left in the image while CTC reads left-to-right
+                ctc_text = ctc_text[::-1]
             if real and rng is not None and self.mix_p and rng.random() < self.mix_p:
                 from lr_model.augment.mix import mix_line
 
