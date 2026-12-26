@@ -118,6 +118,46 @@ def drop_sources(rows: list[dict], exclude: set[str]) -> list[dict]:
     return [r for r in rows if r["id"] not in bad and not any(q in bad for q in parents(r))]
 
 
+def synth_rows(langs: list[str], per_lang: int, corpora: list[Path], seed: int = 0) -> list[dict]:
+    """Text-only ``synth_v2`` rows, ``per_lang`` sentences per language taken
+    evenly from the ``corpora`` (``{"lang", "text"}`` JSON lines; a corpus
+    short of its share leaves the rest to the others). The dataset renders the
+    rows at every draw."""
+    import json
+    import random
+
+    from lr_model.data.dataset import SYNTH_V2
+
+    per_file: list[dict[str, list[str]]] = []
+    for path in corpora:
+        by: dict[str, list[str]] = {lang: [] for lang in langs}
+        if Path(path).exists():
+            with open(path, encoding="utf-8") as fh:
+                for line in fh:
+                    r = json.loads(line)
+                    if r["lang"] in by and len(r["text"]) >= 2:
+                        by[r["lang"]].append(r["text"])
+        per_file.append(by)
+    rows = []
+    for lang in langs:
+        pools = [sorted(set(by[lang])) for by in per_file]
+        for i, pool in enumerate(pools):
+            random.Random(f"{seed}{lang}{i}").shuffle(pool)
+        picked: list[str] = []
+        left = sorted(pools, key=len)
+        for j, pool in enumerate(left):
+            share = (per_lang - len(picked)) // (len(left) - j)
+            picked += pool[:share]
+        if not picked:
+            print(f"synth_v2: no sentences for {lang}", flush=True)
+        for i, text in enumerate(picked):
+            rid = f"{SYNTH_V2}:{lang}:{i}"
+            rows.append(
+                {"id": rid, "source": SYNTH_V2, "language": lang, "text": text, "parent_id": rid}
+            )
+    return rows
+
+
 def build_datasets(cfg: TrainConfig, splits=("train", "val"), langs: list[str] | None = None):
     from lr_model.data.build_manifest import TARGET_LANGS
     from lr_model.data.cache import cache_dir_for
@@ -129,12 +169,27 @@ def build_datasets(cfg: TrainConfig, splits=("train", "val"), langs: list[str] |
     cache_dir = cache_dir_for(size, page_mode) if cfg.data.get("use_cache", True) else None
     # held-out languages never reach training; lr_model.eval.unseen probes them
     held_out = set(cfg.data.get("exclude_languages", []))
-    langs = langs or [lang for lang in TARGET_LANGS if lang not in held_out]
+    langs = langs or [
+        lang for lang in cfg.data.get("languages") or TARGET_LANGS if lang not in held_out
+    ]
     out = {}
     for name in splits:
         rows = drop_sources(
             load_split(splits_dir / f"{name}.jsonl"), set(cfg.data.get("exclude_sources", []))
         )
+        # synthetic data: "none" (real only), "mix" (real + synth_v2), "only" (synth_v2)
+        mode = cfg.data.get("synth", "none")
+        if name == "train" and mode in ("mix", "only"):
+            fresh = synth_rows(
+                langs,
+                cfg.data.get("synth_per_lang", 50000),
+                [
+                    resolve_dir(c)
+                    for c in cfg.data.get("synth_corpus", ["data/corpora/sentences.jsonl"])
+                ],
+                cfg.seed,
+            )
+            rows = fresh if mode == "only" else rows + fresh
         cap = cfg.train.get(f"max_{name}_samples")
         if cap:
             rows = rows[:cap]
@@ -149,8 +204,11 @@ def build_datasets(cfg: TrainConfig, splits=("train", "val"), langs: list[str] |
             bg_swap_p=cfg.train.get("bg_swap_p", 0.0),
             restyle_p=cfg.train.get("restyle_p", 0.0),
             distort_p=cfg.train.get("distort_p", 0.0),
+            mix_p=cfg.train.get("mix_p", 0.0),
+            era_swap_p=cfg.train.get("era_swap_p", 0.0),
             line_size=cfg.data.get("line_size"),
             bg_dir=resolve_dir(cfg.data.get("bg_dir", "data/processed/backgrounds")),
+            font_dirs=[resolve_dir(d) for d in cfg.data.get("font_dirs", [])],
         )
     return out
 

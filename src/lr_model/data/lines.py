@@ -55,8 +55,17 @@ PAGE_SOURCES = {
     "pt_hist_pages",
     "rukopys_uk",  # its quads are far looser than a line
     "vi_hw_ocr",  # paragraphs
+    "icdar13_el",  # paragraphs of 4-5 lines
+    "firemaker_nl",  # forms, header cut off
+    "tb_it",  # Transcribathon pages
 }
-WORD_SOURCES = {"matan_he_words", "iiit_hw_words_hi", "indic_hw_wild_hi"}
+WORD_SOURCES = {
+    "matan_he_words",
+    "iiit_hw_words_hi",
+    "indic_hw_wild_hi",
+    "pl_forensic",
+    "starwiz_ko",
+}
 DROP_SOURCES = {
     "kmnist_ja": "single 28 px classical (kuzushiji) characters",
     "he_chars": "single characters",
@@ -70,7 +79,22 @@ DROP_SOURCES = {
     "pl_pages": "Russian-language records (Cyrillic) labelled pl",
 }
 # downloaded but never merged into the manifest
-EXTRA_ROW_FILES = ("ru_hw_pages", "th_hw_textdisjoint", "pl_pages", "hi_lines")
+EXTRA_ROW_FILES = (
+    "ru_hw_pages",
+    "th_hw_textdisjoint",
+    "pl_pages",
+    "hi_lines",
+    "aida_fi",  # scripts/add_line_sets.py
+    "haczech_cs",
+    "lam_it",
+    "pl_forensic",
+    "cenatav_es",
+    "starwiz_ko",
+    "icdar13_el",
+    "tohoku_ja",
+    "firemaker_nl",
+    "tb_it",
+)
 
 
 # ---------------------------------------------------------------- cleaning
@@ -281,7 +305,7 @@ def build_source(src: str, rows: list[dict], pool, out_dir: Path) -> dict:
             out_rows.append(
                 {
                     "id": lid,
-                    "parent_id": row["id"],
+                    "parent_id": row.get("parent_id", row["id"]),  # page of a line source
                     "source": src,
                     "language": row["language"],
                     "split": row["split"],
@@ -317,6 +341,9 @@ def main(argv: list[str] | None = None) -> int:
         "--max-pages", type=int, default=1000, help="pages per page source (~25 lines each)"
     )
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument(
+        "--cpu-workers", type=int, default=None, help="line cleaning (default: half the CPUs)"
+    )
     ap.add_argument("--threads", type=int, default=4, help="CPU threads per detector worker")
     ap.add_argument("--det-model", default="PP-OCRv5_server_det")
     args = ap.parse_args(argv)
@@ -328,7 +355,7 @@ def main(argv: list[str] | None = None) -> int:
         Pool(
             args.workers, initializer=_init_det, initargs=(args.det_model, args.threads)
         ) as det_pool,
-        Pool(max(args.workers, os.cpu_count() // 2)) as cpu_pool,
+        Pool(args.cpu_workers or max(args.workers, os.cpu_count() // 2)) as cpu_pool,
     ):
         for src in todo:
             if kind_of(src) == "drop":

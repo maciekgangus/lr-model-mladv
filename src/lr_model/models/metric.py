@@ -92,9 +92,18 @@ class MetricNet(nn.Module):
 
 
 def arcface_logits(cos, y, margin: float = 0.2, scale: float = 30.0):
-    """Additive angular margin on the target class: s * cos(theta_y + m)."""
+    """Additive angular margin on the target class: s * cos(theta_y + m).
+
+    Past theta = pi - m, cos(theta + m) rises again, so a margin would reward an
+    embedding that points away from every prototype and the whole batch can
+    collapse there; beyond that point the target is cos(theta) - m sin(m), which
+    keeps falling (the usual ArcFace guard)."""
+    import math
+
     theta = torch.acos(cos.clamp(-1 + 1e-6, 1 - 1e-6))
-    target = torch.cos(theta + margin)
+    target = torch.where(
+        theta + margin < math.pi, torch.cos(theta + margin), cos - margin * math.sin(margin)
+    )
     onehot = F.one_hot(y, cos.shape[1]).bool()
     return scale * torch.where(onehot, target, cos)
 

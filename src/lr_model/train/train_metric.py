@@ -26,14 +26,28 @@ import random
 import time
 from collections import defaultdict
 
+import yaml
+
 from lr_model.train.train import EXPERIMENTS, TrainConfig, build_datasets, save_ckpt
 
 
 class LangSourceBatchSampler:
     """Yield index batches of ``p_langs`` languages x ``k`` samples, sources interleaved."""
 
-    def __init__(self, rows: list[dict], label_of: dict, p_langs: int, k: int, steps: int, seed=0):
+    def __init__(
+        self,
+        rows: list[dict],
+        label_of: dict,
+        p_langs: int,
+        k: int,
+        steps: int,
+        seed=0,
+        synth_share: float | None = None,
+    ):
+        """With ``synth_share``, that share of each language's ``k`` samples is
+        drawn from its ``synth_v2`` rows and the rest from its real sources."""
         self.p, self.k, self.steps = p_langs, k, steps
+        self.n_synth = round(k * synth_share) if synth_share is not None else None
         self.rng = random.Random(seed)
         by: dict[int, dict[str, list[int]]] = defaultdict(lambda: defaultdict(list))
         for i, r in enumerate(rows):
@@ -48,10 +62,13 @@ class LangSourceBatchSampler:
         for _ in range(self.steps):
             batch: list[int] = []
             for lang in self.rng.sample(self.langs, min(self.p, len(self.langs))):
-                srcs = list(self.by[lang].values())
+                by_src = self.by[lang]
+                synth = by_src.get("synth_v2") if self.n_synth is not None else None
+                srcs = [v for s, v in by_src.items() if synth is None or s != "synth_v2"]
                 self.rng.shuffle(srcs)
+                n_synth = self.n_synth if synth and srcs else (self.k if synth else 0)
                 for j in range(self.k):
-                    pool = srcs[j % len(srcs)]
+                    pool = synth if j < n_synth else srcs[(j - n_synth) % len(srcs)]
                     batch.append(pool[self.rng.randrange(len(pool))])
             yield batch
 
@@ -113,6 +130,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--workers", type=int, default=None)
     ap.add_argument("--lr", type=float, default=None)
     ap.add_argument("--smoke", action="store_true")
+    ap.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="SECTION.KEY=VALUE",
+        help="override a config value with a YAML value, e.g. train.mix_p=0.5 (repeatable)",
+    )
     args = ap.parse_args(argv)
     cfg = TrainConfig.from_yaml(args.config)
     if args.run_name:
@@ -123,6 +147,10 @@ def main(argv: list[str] | None = None) -> int:
         cfg.train["num_workers"] = args.workers
     if args.lr:
         cfg.train["lr"] = args.lr
+    for item in args.set:
+        key, value = item.split("=", 1)
+        section, name = key.split(".", 1)
+        getattr(cfg, section)[name] = yaml.safe_load(value)
 
     import torch
     import torch.nn.functional as F
@@ -147,7 +175,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.smoke:
         steps, t["epochs"] = 20, 1
         cfg.run_name += "-smoke"
-    sampler = LangSourceBatchSampler(train_ds.rows, langs, p, k, steps, cfg.seed)
+    sampler = LangSourceBatchSampler(
+        train_ds.rows, langs, p, k, steps, cfg.seed, t.get("synth_share")
+    )
     workers = t.get("num_workers", 8)
     train_dl = DataLoader(
         _WithIndex(train_ds),
@@ -237,6 +267,10 @@ def main(argv: list[str] | None = None) -> int:
                         run_adv += adv.item()
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
+                if t.get("grad_clip"):
+                    torch.nn.utils.clip_grad_norm_(
+                        list(model.parameters()) + list(adv_head.parameters()), t["grad_clip"]
+                    )
                 opt.step()
                 sched.step()
                 run_ce += ce.item()

@@ -158,9 +158,13 @@ def line_canvas(
 ) -> np.ndarray:
     """A text line as RGB uint8 ``height`` x ``width``: scaled to ``height``, then a
     ``width`` window of it (random in training, the start otherwise), or padded with
-    its median colour (at a random offset in training) when shorter."""
+    its median colour (at a random offset in training) when shorter. A column
+    (vertical writing, at least 1.5x taller than wide) is turned so that its top
+    comes first."""
     if img_bgr.ndim == 2:
         img_bgr = cv2.cvtColor(img_bgr, cv2.COLOR_GRAY2BGR)
+    if img_bgr.shape[0] >= 1.5 * img_bgr.shape[1]:
+        img_bgr = cv2.rotate(img_bgr, cv2.ROTATE_90_COUNTERCLOCKWISE)
     h, w = img_bgr.shape[:2]
     s = height / max(h, 1)
     nw = max(1, round(w * s))
