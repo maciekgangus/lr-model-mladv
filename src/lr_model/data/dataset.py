@@ -82,6 +82,19 @@ def augment_uint8(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     if rng.random() < 0.6:
         alpha, beta = rng.uniform(0.65, 1.35), rng.uniform(-35, 35)
         img = cv2.convertScaleAbs(img, alpha=alpha, beta=beta)
+    if rng.random() < 0.25:  # gamma / tone curve (faded vs heavy-ink scans)
+        gamma = float(np.exp(rng.uniform(-0.7, 0.7)))
+        lut = np.clip((np.arange(256, dtype=np.float32) / 255.0) ** gamma * 255.0, 0, 255).astype(
+            np.uint8
+        )
+        img = cv2.LUT(img, lut)
+    if rng.random() < 0.15:  # hard high-contrast / binarised scan curve
+        g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+        lo, hi = np.percentile(g, [rng.uniform(5, 25), rng.uniform(75, 95)])
+        stretched = np.clip((g.astype(np.float32) - lo) / max(hi - lo, 1.0) * 255.0, 0, 255).astype(
+            np.uint8
+        )
+        img = cv2.cvtColor(stretched, cv2.COLOR_GRAY2RGB)
     if rng.random() < 0.15:
         g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
         img = cv2.cvtColor(g, cv2.COLOR_GRAY2RGB)
@@ -90,6 +103,24 @@ def augment_uint8(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     if rng.random() < 0.2:  # polarity: light-on-dark text exists in every language
         img = 255 - img
     return img
+
+
+def chain_words(imgs: list[np.ndarray], rng: np.random.Generator) -> np.ndarray:
+    """Concatenate several word crops of the same source into one full text line."""
+    if len(imgs) <= 1:
+        return imgs[0]
+    h = imgs[0].shape[0]
+    paper = np.median(imgs[0].reshape(-1, 3), axis=0).astype(np.uint8)
+    parts: list[np.ndarray] = []
+    for idx, im in enumerate(imgs):
+        if im.shape[0] != h:
+            nw = max(1, round(im.shape[1] * h / max(im.shape[0], 1)))
+            im = cv2.resize(im, (nw, h), interpolation=cv2.INTER_AREA)
+        parts.append(im)
+        if idx < len(imgs) - 1:
+            gap = max(4, int(h * rng.uniform(0.25, 0.55)))
+            parts.append(np.full((h, gap, 3), paper, np.uint8))
+    return np.concatenate(parts, axis=1)
 
 
 def not_a_line(row: dict) -> bool:
@@ -192,6 +223,24 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
             if raw is None:
                 return np.full((*self.line_size, 3), 127, np.uint8)
             real = row.get("source") not in ("synth", SYNTH_V2)
+            # Word sources (matan_he_words, iiit_hw_words_hi, pl_forensic, starwiz_ko):
+            # chain 3-6 words of the same source into a full line (~85% of draws) so the
+            # model learns multi-word lines rather than isolated words in wide padding.
+            if (
+                real
+                and row.get("kind") == "word"
+                and rng is not None
+                and rng.random() < 0.85
+            ):
+                mates = self._mates.get((row["language"], row["source"]), [])
+                if len(mates) > 1:
+                    n_extra = int(rng.integers(2, 6))
+                    extras = [raw]
+                    for mi in rng.choice(mates, size=min(n_extra, len(mates)), replace=False):
+                        w_im = load_row_image(self.rows[int(mi)], self.root)
+                        if w_im is not None:
+                            extras.append(w_im)
+                    raw = chain_words(extras, rng)
             if real and rng is not None and self.mix_p and rng.random() < self.mix_p:
                 from lr_model.augment.mix import mix_line
 

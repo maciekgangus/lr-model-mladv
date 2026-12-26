@@ -34,3 +34,12 @@ def test_line_canvas_crops_long_lines_and_pads_short_ones():
     out = line_canvas(short_word, 48, 768, np.random.default_rng(0))
     assert out.shape == (48, 768, 3)
     assert (out == 200).all()  # padded with the line's own colour, no hard edge
+
+
+def test_chain_words_concatenates_with_gaps():
+    from lr_model.data.dataset import chain_words
+
+    words = [np.full((96, 120, 3), 220, np.uint8) for _ in range(4)]
+    out = chain_words(words, np.random.default_rng(0))
+    assert out.shape[0] == 96
+    assert out.shape[1] > 4 * 120
