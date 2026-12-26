@@ -1,11 +1,11 @@
-# v9A: Banger real-only stack — LineCNNv2 + Auxiliary CTC (0 ms at inference!)
-# + cross-source splice + word chaining + DANN + EMA weights + 55 epochs.
+# v9A: LineCNNv2 + Auxiliary CTC (0 ms at inference) + cross-source splice
+# + word chaining + DANN + EMA weights + 55 epochs (100% real data, splits_v5).
 seed: 42
-run_name: v9A_banger_real
+run_name: v9A_line_cnn_v2_ctc
 
 data:
   root: data/lines_v2
-  splits_dir: data/lines_v2/splits_v4
+  splits_dir: data/lines_v2/splits_v5
   exclude_languages: [nl, uk, th]
   exclude_sources: [synth]
   languages: [ar, cs, da, de, el, en, es, et, fi, fr, he, hi, it, ja, ko, pl, pt, ru, sv, vi, zh, nl, uk, th]

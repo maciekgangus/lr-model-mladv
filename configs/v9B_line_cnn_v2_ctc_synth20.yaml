@@ -1,11 +1,11 @@
-# v9B: Banger stack + 20% synth_v2 (100% CTC char supervision even for pl/da/cs/el!)
-# LineCNNv2 + Auxiliary CTC + cross-source splice + word chaining + DANN + EMA + 55 epochs.
+# v9B: LineCNNv2 + Auxiliary CTC + cross-source splice + word chaining + DANN
+# + EMA + 55 epochs + 20% synth_v2 (100% CTC text supervision for pl/da/cs/el).
 seed: 42
-run_name: v9B_banger_synth20
+run_name: v9B_line_cnn_v2_ctc_synth20
 
 data:
   root: data/lines_v2
-  splits_dir: data/lines_v2/splits_v4
+  splits_dir: data/lines_v2/splits_v5
   exclude_languages: [nl, uk, th]
   exclude_sources: [synth]
   languages: [ar, cs, da, de, el, en, es, et, fi, fr, he, hi, it, ja, ko, pl, pt, ru, sv, vi, zh, nl, uk, th]
