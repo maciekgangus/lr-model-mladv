@@ -106,11 +106,18 @@ on the clean and unseen versions.
   puts all languages on the same footing.
 - **No Leipzig Corpora.** wortschatz-leipzig.de did not answer during the whole
   run, so the synthetic texts come from Tatoeba and Wikipedia only.
+- **Fewer handwriting fonts outside Latin script.** Google Fonts has few
+  handwriting faces for most scripts, so the pool tops up with display and
+  text faces. Fonts per script, total (Handwriting category): latin 146 (73),
+  vietnamese 50 (26), cyrillic 44 (16), hebrew 19 (4), greek 17 (5),
+  japanese 16 (8), arabic 15 (1), devanagari 15 (4), hangul 15 (7), thai 15
+  (6), han 11 (5).
 - **Gaps in the real data.** et and sv have no modern training lines; da has
   952. The unseen-archive part covers 8 of the 21 languages. Japanese uses
   horizontal lines only. The Danish Transcribathon pages were dropped because
   most of their text was English or French.
-- **Parallel runs.** B and C partly trained at the same time on two GPUs. The
+- **Parallel runs.** At the user's request, B and C partly trained at the same
+  time on two GPUs, which breaks the one-GPU rule set for this work. The
   results are unaffected, but the wall times above include CPU contention.
 
 ## Reproduce
