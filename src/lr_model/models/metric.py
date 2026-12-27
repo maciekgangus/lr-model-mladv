@@ -66,6 +66,11 @@ def build_backbone(name: str, pretrained: bool) -> tuple[nn.Module, int]:
 
         net = LineResCRNN()
         return net, net.num_features
+    if name == "line_rescrnn_v2":  # wider LineResCRNN (width=320) + 4-head attentive stats pooling
+        from lr_model.models.line_cnn import LineResCRNN
+
+        net = LineResCRNN(width=320, rnn_hidden=160, num_heads=4)
+        return net, net.num_features
     if name == "simple_cnn":  # model A's conv stack, from scratch (no pretraining exists)
         from lr_model.models.baseline_cnn import BaselineCNN
 

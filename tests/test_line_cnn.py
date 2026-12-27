@@ -124,3 +124,15 @@ def test_line_rescrnn_shape_invariance_budget_and_ctc():
     loss = ctc_aux_loss(seq_t, ["of the revolution", ""], head, vocab)
     assert loss.isfinite() and loss.item() > 0
     loss.backward()
+
+
+def test_line_rescrnn_v2_multihead_shape_invariance_and_budget():
+    net = LineResCRNN(width=320, rnn_hidden=160, num_heads=4).eval()
+    n_params = sum(p.numel() for p in net.parameters())
+    assert n_params < 5_500_000, f"LineResCRNNv2 too large: {n_params}"
+    x = torch.rand(2, 3, 48, 256)
+    y1, seq = net.forward_seq(x)
+    assert y1.shape == (2, 640)
+    assert seq.shape == (2, 320, 64)
+    y2 = net(x * 1.8 + 0.5)
+    assert torch.allclose(y1, y2, atol=1e-3, rtol=1e-3)

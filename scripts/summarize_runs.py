@@ -22,6 +22,7 @@ DEFAULT_RUNS = [
     "v10A_line_cnn_v2_synth35_aug",
     "v10B_line_crnn_synth35_aug",
     "v11_line_rescrnn",
+    "v12_line_rescrnn_v2",
 ]
 
 
@@ -56,14 +57,14 @@ def main() -> None:
         c = d["versions"]["clean"]
         u = d["versions"]["unseen"]
         u3 = c["unseen_few_shot"]
-        gen = c["generalised"]
+        gen = c["generalised_allshots"]
         print(
             f"| `{name}` | `{Path(d['eval']).name}` | {m.get('epoch', '-')}"
             f" | {m.get('ctc', '-')} | {c['unseen_archive']['macro']:.3f}"
             f" | {u['unseen_archive']['macro']:.3f} | {c['modern']['macro']:.3f}"
             f" | {c['known_source']['macro']:.3f} | {c['all_seen']['macro']:.3f}"
             f" | {u['known_source']['macro']:.3f}"
-            f" | {u3['mean']:.3f} ± {u3['std']:.3f} | {gen['h_mean']:.3f} |"
+            f" | {u3['acc']:.3f} ± {u3['std']:.3f} | {gen['harmonic']:.3f} |"
         )
 
 

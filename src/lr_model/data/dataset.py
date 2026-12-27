@@ -100,11 +100,17 @@ def augment_uint8(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     if rng.random() < 0.15:
         g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
         img = cv2.cvtColor(g, cv2.COLOR_GRAY2RGB)
-    if rng.random() < 0.30:
-        k = int(rng.choice([3, 3, 5, 5, 7, 9]))
-        img = cv2.GaussianBlur(img, (k, k), 0)
-    if rng.random() < 0.20:  # subtle scanner / camera sensor grain
-        sigma = rng.uniform(3.0, 12.0)
+    if rng.random() < 0.35:
+        if rng.random() < 0.55:
+            k = int(rng.choice([3, 3, 5, 5, 7, 9]))
+            img = cv2.GaussianBlur(img, (k, k), 0)
+        else:  # anisotropic optical / directional defocus blur
+            kx = int(rng.choice([1, 3, 5, 7, 9, 11]))
+            ky = int(rng.choice([1, 3, 5, 7, 9]))
+            if kx > 1 or ky > 1:
+                img = cv2.GaussianBlur(img, (kx, ky), 0)
+    if rng.random() < 0.25:  # subtle scanner / camera sensor grain
+        sigma = rng.uniform(3.0, 14.0)
         noise = rng.normal(0.0, sigma, img.shape).astype(np.float32)
         img = np.clip(img.astype(np.float32) + noise, 0, 255).astype(np.uint8)
     if rng.random() < 0.2:  # polarity: light-on-dark text exists in every language

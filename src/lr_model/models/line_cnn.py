@@ -273,13 +273,17 @@ class LineResCRNN(nn.Module):
         rnn_hidden: int = 128,
         rnn_layers: int = 2,
         rnn_dropout: float = 0.1,
+        num_heads: int = 1,
     ):
         super().__init__()
         if height % 16:
             raise ValueError(f"height must be a multiple of 16, got {height}")
         if rnn_hidden * 2 != width:
             raise ValueError(f"2 * rnn_hidden must equal width ({width}), got {rnn_hidden}")
+        if width % num_heads:
+            raise ValueError(f"width ({width}) must be divisible by num_heads ({num_heads})")
         self.num_features = width * 2
+        self.num_heads = num_heads
         self.stem = nn.Sequential(
             _conv_gn(2, 48, stride=2, gn_groups=8),  # H/2 x W/2 (24 x 384)
             ResBlock2d(48, 64, stride=1, gn_groups=16),
@@ -305,7 +309,7 @@ class LineResCRNN(nn.Module):
         self.attn = nn.Sequential(
             nn.Conv1d(width, width // 4, 1),
             nn.GELU(),
-            nn.Conv1d(width // 4, 1, 1),
+            nn.Conv1d(width // 4, num_heads, 1),
         )
 
     @staticmethod
@@ -325,10 +329,18 @@ class LineResCRNN(nn.Module):
         seq = z.transpose(1, 2)  # (B, T, C)
         rnn_out, _ = self.rnn(seq)
         z = self.rnn_norm(seq + rnn_out).transpose(1, 2)  # (B, C, T)
-        w = torch.softmax(self.attn(z), dim=2)  # (B, 1, T)
-        mean = (z * w).sum(dim=2)
-        var = ((z - mean.unsqueeze(2)).pow(2) * w).sum(dim=2).clamp(min=1e-5)
-        return torch.cat([mean, var.sqrt()], dim=1), z
+        if self.num_heads == 1:
+            w = torch.softmax(self.attn(z), dim=2)  # (B, 1, T)
+            mean = (z * w).sum(dim=2)
+            var = ((z - mean.unsqueeze(2)).pow(2) * w).sum(dim=2).clamp(min=1e-5)
+            return torch.cat([mean, var.sqrt()], dim=1), z
+        b, c, t = z.shape
+        h = self.num_heads
+        zh = z.view(b, h, c // h, t)
+        w = torch.softmax(self.attn(z), dim=2).unsqueeze(2)  # (B, H, 1, T)
+        mean = (zh * w).sum(dim=3)
+        var = ((zh - mean.unsqueeze(3)).pow(2) * w).sum(dim=3).clamp(min=1e-5)
+        return torch.cat([mean.reshape(b, c), var.sqrt().reshape(b, c)], dim=1), z
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.forward_seq(x)[0]

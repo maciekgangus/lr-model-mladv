@@ -319,6 +319,7 @@ def main(argv: list[str] | None = None) -> int:
     # collapse them; ramp it up linearly over margin_warmup_epochs (0 = off)
     margin_warm = int(steps * t.get("margin_warmup_epochs", 0))
     w_sup, temp = t.get("supcon_weight", 0.5), t.get("temperature", 0.1)
+    label_smooth = float(t.get("label_smoothing", 0.0))
     use_amp = t.get("amp", True) and device == "cuda"
     best_f1, t0 = -1.0, time.time()
     with (run_dir / "metrics.jsonl").open("w", encoding="utf-8") as mf:
@@ -346,7 +347,11 @@ def main(argv: list[str] | None = None) -> int:
                 z = F.normalize(model.net.proj(feats.float()), dim=1)
                 gstep = epoch * steps + step
                 m = margin * min(1.0, gstep / margin_warm) if margin_warm else margin
-                ce = F.cross_entropy(arcface_logits(model.net.cosine(z), y, m, scale), y)
+                ce = F.cross_entropy(
+                    arcface_logits(model.net.cosine(z), y, m, scale),
+                    y,
+                    label_smoothing=label_smooth,
+                )
                 sc = cross_source_supcon(z, y, src, temp)
                 loss = ce + w_sup * sc
                 if ctc_head is not None and ctc_texts is not None:
