@@ -6,7 +6,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from lr_model.data.preprocess import line_canvas  # noqa: E402
-from lr_model.models.line_cnn import LineCNN, LineCNNv2  # noqa: E402
+from lr_model.models.line_cnn import LineCNN, LineCNNv2, LineCRNN  # noqa: E402
 
 
 def test_line_cnn_gives_one_vector_per_line_of_any_width():
@@ -66,3 +66,38 @@ def test_ctc_aux_loss_and_ema_step():
             p.add_(1.0)
     update_ema(ema, net, decay=0.9)
     assert not torch.allclose(next(ema.parameters()), next(net.parameters()))
+
+
+def test_line_crnn_shape_invariance_budget_and_ctc():
+    from lr_model.train.train_metric import build_ctc_vocab, ctc_aux_loss
+
+    net = LineCRNN().eval()
+    n_params = sum(p.numel() for p in net.parameters())
+    assert n_params < 1_500_000, f"LineCRNN too large: {n_params}"
+    x = torch.rand(2, 3, 48, 256)
+    y1, seq = net.forward_seq(x)
+    assert y1.shape == (2, net.num_features)
+    assert seq.shape == (2, 256, 64)  # W / 4
+    y2 = net(x * 1.8 + 0.5)
+    assert torch.allclose(y1, y2, atol=1e-3, rtol=1e-3)
+    net.train()
+    _, seq_t = net.forward_seq(x)
+    vocab = build_ctc_vocab([{"text": "der die das"}], max_chars=50)
+    head = torch.nn.Linear(256, len(vocab) + 1)
+    loss = ctc_aux_loss(seq_t, ["der die", ""], head, vocab)
+    assert loss.isfinite() and loss.item() > 0
+    loss.backward()
+
+
+def test_distort_resolution_aware_and_ink_fade():
+    from lr_model.augment.distort import distort_line, ink_fade, stroke_width
+
+    rng = np.random.default_rng(7)
+    img = np.full((144, 600, 3), 235, np.uint8)
+    img[40:100, 50:550] = 30
+    out_sw = stroke_width(img, rng)
+    assert out_sw.shape == img.shape and out_sw.dtype == np.uint8
+    out_fade = ink_fade(img, rng)
+    assert out_fade.shape == img.shape and out_fade.dtype == np.uint8
+    out_all = distort_line(img, rng, allow_upside_down=False)
+    assert out_all.shape[0] == img.shape[0] and out_all.dtype == np.uint8

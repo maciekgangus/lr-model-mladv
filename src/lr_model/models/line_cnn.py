@@ -161,3 +161,68 @@ class LineCNNv2(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.forward_seq(x)[0]
+
+
+class LineCRNN(nn.Module):
+    """Colour-invariant lightweight CRNN line reader (~1.17M backbone params).
+
+    Uses the same 2-channel scanner/paper-invariant input as :class:`LineCNNv2`
+    with horizontal stride 4 (``T = W / 4 = 192`` for 768 px lines, ideal for
+    character-level CTC), 4 local ``SEDilated1d`` blocks, and a 2-layer
+    bidirectional GRU that models cursive character sequences and n-grams
+    across the full line before Attentive Statistics Pooling.
+    """
+
+    def __init__(
+        self,
+        width: int = 256,
+        height: int = 48,
+        dilations: tuple[int, ...] = (1, 2, 4, 8),
+        rnn_hidden: int = 128,
+        rnn_layers: int = 2,
+        rnn_dropout: float = 0.1,
+    ):
+        super().__init__()
+        if height % 8:
+            raise ValueError(f"height must be a multiple of 8, got {height}")
+        if rnn_hidden * 2 != width:
+            raise ValueError(f"2 * rnn_hidden must equal width ({width}), got {rnn_hidden}")
+        self.num_features = width * 2
+        self.stem = nn.Sequential(
+            _conv_gn(2, 48, stride=2, gn_groups=8),  # H/2 x W/2
+            _conv_gn(48, 96, stride=2, gn_groups=16),  # H/4 x W/4
+            _conv_gn(96, 160, stride=(2, 1), gn_groups=16),  # H/8 x W/4
+            nn.Conv2d(160, 160, (height // 8, 1), groups=160, bias=False),
+            nn.Conv2d(160, width, 1, bias=False),
+            nn.GroupNorm(16, width),
+            nn.GELU(),
+        )
+        self.body = nn.Sequential(*[SEDilated1d(width, d) for d in dilations])
+        self.rnn = nn.GRU(
+            width,
+            rnn_hidden,
+            num_layers=rnn_layers,
+            bidirectional=True,
+            batch_first=True,
+            dropout=rnn_dropout if rnn_layers > 1 else 0.0,
+        )
+        self.rnn_norm = nn.LayerNorm(width)
+        self.attn = nn.Sequential(
+            nn.Conv1d(width, width // 4, 1),
+            nn.GELU(),
+            nn.Conv1d(width // 4, 1, 1),
+        )
+
+    def forward_seq(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return ``(pooled_feature, seq_feature)`` where ``seq_feature`` is ``(B, C, W/4)``."""
+        z = self.body(self.stem(LineCNNv2._ink_features(x)).mean(2))  # (B, C, W/4)
+        seq = z.transpose(1, 2)  # (B, T, C)
+        rnn_out, _ = self.rnn(seq)
+        z = self.rnn_norm(seq + rnn_out).transpose(1, 2)  # (B, C, T)
+        w = torch.softmax(self.attn(z), dim=2)  # (B, 1, T)
+        mean = (z * w).sum(dim=2)
+        var = ((z - mean.unsqueeze(2)).pow(2) * w).sum(dim=2).clamp(min=1e-5)
+        return torch.cat([mean, var.sqrt()], dim=1), z
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.forward_seq(x)[0]

@@ -56,6 +56,11 @@ def build_backbone(name: str, pretrained: bool) -> tuple[nn.Module, int]:
 
         net = LineCNNv2()
         return net, net.num_features
+    if name == "line_crnn":  # colour-invariant CNN + 2-layer BiGRU + attentive stats pooling
+        from lr_model.models.line_cnn import LineCRNN
+
+        net = LineCRNN()
+        return net, net.num_features
     if name == "simple_cnn":  # model A's conv stack, from scratch (no pretraining exists)
         from lr_model.models.baseline_cnn import BaselineCNN
 
