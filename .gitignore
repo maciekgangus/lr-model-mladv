@@ -8,6 +8,7 @@ dist/
 build/
 .uv/
 .ruff_cache/
+.mypy_cache/
 
 # Data — nigdy nie commitujemy danych (DVC / HF datasets)
 data/raw/
@@ -42,3 +43,6 @@ logs/
 *.log
 data/corpora/
 data/fonts/
+data/fonts_v2/
+data/fonts_v3/
+data/eval_v*/
