@@ -64,6 +64,8 @@ def is_historical(source: str) -> bool:
 
 
 SYNTH_V2 = "synth_v2"  # rendered on the fly by augment.synth_lines.render_synth_line_v2
+SYNTH_DISK = "synth_disk"  # pre-rendered synth_v3 JPEGs loaded directly from disk
+SYNTH_SOURCES = ("synth", SYNTH_V2, SYNTH_DISK)
 
 
 def augment_uint8(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
@@ -98,8 +100,13 @@ def augment_uint8(img: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     if rng.random() < 0.15:
         g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
         img = cv2.cvtColor(g, cv2.COLOR_GRAY2RGB)
-    if rng.random() < 0.25:
-        img = cv2.GaussianBlur(img, (3, 3) if rng.random() < 0.7 else (5, 5), 0)
+    if rng.random() < 0.30:
+        k = int(rng.choice([3, 3, 5, 5, 7, 9]))
+        img = cv2.GaussianBlur(img, (k, k), 0)
+    if rng.random() < 0.20:  # subtle scanner / camera sensor grain
+        sigma = rng.uniform(3.0, 12.0)
+        noise = rng.normal(0.0, sigma, img.shape).astype(np.float32)
+        img = np.clip(img.astype(np.float32) + noise, 0, 255).astype(np.uint8)
     if rng.random() < 0.2:  # polarity: light-on-dark text exists in every language
         img = 255 - img
     return img
@@ -197,7 +204,7 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
         self._mates: dict[tuple[str, str], list[int]] = {}
         self._lang_sources: dict[str, dict[str, list[int]]] = {}
         for i, r in enumerate(self.rows):
-            if r.get("source") not in ("synth", SYNTH_V2):
+            if r.get("source") not in SYNTH_SOURCES:
                 self._mates.setdefault((r["language"], r["source"]), []).append(i)
                 self._lang_sources.setdefault(r["language"], {}).setdefault(r["source"], []).append(
                     i
@@ -248,7 +255,7 @@ class ManifestDataset(Dataset):  # type: ignore[misc]
                 ctc_text = (row.get("text") or "").strip()
             if raw is None:
                 return np.full((*self.line_size, 3), 127, np.uint8), ""
-            real = row.get("source") not in ("synth", SYNTH_V2)
+            real = row.get("source") not in SYNTH_SOURCES
             # Word sources (matan_he_words, iiit_hw_words_hi, pl_forensic, starwiz_ko):
             # chain 3-6 words of the same source into a full line (~85% of draws) so the
             # model learns multi-word lines rather than isolated words in wide padding.

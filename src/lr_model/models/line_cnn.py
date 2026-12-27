@@ -226,3 +226,109 @@ class LineCRNN(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.forward_seq(x)[0]
+
+
+class ResBlock2d(nn.Module):
+    """Lightweight 2-D residual block with GroupNorm + GELU (domain-shift robust)."""
+
+    def __init__(self, cin: int, cout: int, stride=1, gn_groups: int = 16):
+        super().__init__()
+        self.conv1 = nn.Conv2d(cin, cout, 3, stride=stride, padding=1, bias=False)
+        self.norm1 = nn.GroupNorm(min(gn_groups, cout), cout)
+        self.conv2 = nn.Conv2d(cout, cout, 3, stride=1, padding=1, bias=False)
+        self.norm2 = nn.GroupNorm(min(gn_groups, cout), cout)
+        self.skip = (
+            nn.Sequential(
+                nn.Conv2d(cin, cout, 1, stride=stride, bias=False),
+                nn.GroupNorm(min(gn_groups, cout), cout),
+            )
+            if (stride != 1 or cin != cout)
+            else nn.Identity()
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        h = F.gelu(self.norm1(self.conv1(x)))
+        h = self.norm2(self.conv2(h))
+        return F.gelu(h + self.skip(x))
+
+
+class LineResCRNN(nn.Module):
+    """Deep 2-D Residual CRNN line reader (~2.8M backbone params, trained from scratch).
+
+    Key improvements over :class:`LineCRNN`:
+    1. **Robust L1 ink features**: normalises luminance and local high-pass by
+       mean absolute deviation (L1) with outlier clamping ``[-4, 4]``, preventing
+       isolated toner specks / salt-and-pepper dots from hijacking normalisation.
+    2. **Deep 2-D Residual OCR stem** (6 residual blocks before collapsing height
+       ``H/16 -> 1`` at horizontal stride 4, ``T = W / 4 = 192``), preserving fine
+       vertical glyph shapes (e.g. ``a/e/o/c``, ``n/u/r``, ``t/f/l``) for strong
+       character-level CTC supervision.
+    3. **2-layer BiGRU** + Attentive Statistics Pooling over the full sequence.
+    """
+
+    def __init__(
+        self,
+        width: int = 256,
+        height: int = 48,
+        rnn_hidden: int = 128,
+        rnn_layers: int = 2,
+        rnn_dropout: float = 0.1,
+    ):
+        super().__init__()
+        if height % 16:
+            raise ValueError(f"height must be a multiple of 16, got {height}")
+        if rnn_hidden * 2 != width:
+            raise ValueError(f"2 * rnn_hidden must equal width ({width}), got {rnn_hidden}")
+        self.num_features = width * 2
+        self.stem = nn.Sequential(
+            _conv_gn(2, 48, stride=2, gn_groups=8),  # H/2 x W/2 (24 x 384)
+            ResBlock2d(48, 64, stride=1, gn_groups=16),
+            ResBlock2d(64, 96, stride=2, gn_groups=16),  # H/4 x W/4 (12 x 192)
+            ResBlock2d(96, 128, stride=1, gn_groups=16),
+            ResBlock2d(128, 160, stride=(2, 1), gn_groups=16),  # H/8 x W/4 (6 x 192)
+            ResBlock2d(160, 192, stride=1, gn_groups=16),
+            ResBlock2d(192, width, stride=(2, 1), gn_groups=16),  # H/16 x W/4 (3 x 192)
+            nn.Conv2d(width, width, (height // 16, 1), groups=width, bias=False),
+            nn.Conv2d(width, width, 1, bias=False),
+            nn.GroupNorm(16, width),
+            nn.GELU(),
+        )
+        self.rnn = nn.GRU(
+            width,
+            rnn_hidden,
+            num_layers=rnn_layers,
+            bidirectional=True,
+            batch_first=True,
+            dropout=rnn_dropout if rnn_layers > 1 else 0.0,
+        )
+        self.rnn_norm = nn.LayerNorm(width)
+        self.attn = nn.Sequential(
+            nn.Conv1d(width, width // 4, 1),
+            nn.GELU(),
+            nn.Conv1d(width // 4, 1, 1),
+        )
+
+    @staticmethod
+    def _ink_features_robust(x: torch.Tensor) -> torch.Tensor:
+        g = 0.299 * x[:, 0:1] + 0.587 * x[:, 1:2] + 0.114 * x[:, 2:3]
+        g_c = g - g.mean(dim=(2, 3), keepdim=True)
+        g_scale = g_c.abs().mean(dim=(2, 3), keepdim=True) * 1.2533 + 1e-4
+        g_norm = (g_c / g_scale).clamp(-4.0, 4.0)
+        hp = g - F.avg_pool2d(g, kernel_size=15, stride=1, padding=7, count_include_pad=False)
+        hp_scale = hp.abs().mean(dim=(2, 3), keepdim=True) * 1.2533 + 1e-4
+        hp_norm = (hp / hp_scale).clamp(-4.0, 4.0)
+        return torch.cat([g_norm, hp_norm], dim=1)
+
+    def forward_seq(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return ``(pooled_feature, seq_feature)`` where ``seq_feature`` is ``(B, C, W/4)``."""
+        z = self.stem(self._ink_features_robust(x)).mean(2)  # (B, C, W/4)
+        seq = z.transpose(1, 2)  # (B, T, C)
+        rnn_out, _ = self.rnn(seq)
+        z = self.rnn_norm(seq + rnn_out).transpose(1, 2)  # (B, C, T)
+        w = torch.softmax(self.attn(z), dim=2)  # (B, 1, T)
+        mean = (z * w).sum(dim=2)
+        var = ((z - mean.unsqueeze(2)).pow(2) * w).sum(dim=2).clamp(min=1e-5)
+        return torch.cat([mean, var.sqrt()], dim=1), z
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.forward_seq(x)[0]

@@ -64,8 +64,14 @@ class LangSourceBatchSampler:
             batch: list[int] = []
             for lang in self.rng.sample(self.langs, min(self.p, len(self.langs))):
                 by_src = self.by[lang]
-                synth = by_src.get("synth_v2") if self.n_synth is not None else None
-                srcs = [v for s, v in by_src.items() if synth is None or s != "synth_v2"]
+                synth = None
+                if self.n_synth is not None:
+                    synth = by_src.get("synth_disk") or by_src.get("synth_v2")
+                srcs = [
+                    v
+                    for s, v in by_src.items()
+                    if synth is None or s not in ("synth_v2", "synth_disk")
+                ]
                 self.rng.shuffle(srcs)
                 n_synth = self.n_synth if synth and srcs else (self.k if synth else 0)
                 for j in range(self.k):
@@ -270,10 +276,14 @@ def main(argv: list[str] | None = None) -> int:
             "ctc_weight requires backbone.forward_seq"
         )
         seq_c = model.net.backbone.attn[0].in_channels
-        ctc_head = torch.nn.Linear(seq_c, len(ctc_vocab) + 1).to(device)
+        ctc_head = torch.nn.Sequential(
+            torch.nn.Linear(seq_c, seq_c),
+            torch.nn.GELU(),
+            torch.nn.Linear(seq_c, len(ctc_vocab) + 1),
+        ).to(device)
         # Bias blank token (0) positive at init so initial CTC loss is ~10 instead of ~100
         with torch.no_grad():
-            ctc_head.bias[0] = 2.0
+            ctc_head[-1].bias[0] = 2.0
     ema_decay = t.get("ema_decay", 0.0)
     ema_model = copy.deepcopy(model).eval() if ema_decay else None
     if ema_model is not None:

@@ -78,6 +78,7 @@ DROP_SOURCES = {
     "pl_pages": "Russian-language records (Cyrillic) labelled pl",
     "ru_hw_pages": "duplicate of hwr200_ru (same photos)",
     "th_hw_textdisjoint": "subset of thai_lines",
+    "pt_hist_pages": "untranscribed auto-segmented crops replaced by pt_hist_lines (ALTO XML)",
 }
 # downloaded but never merged into the manifest
 EXTRA_ROW_FILES = (

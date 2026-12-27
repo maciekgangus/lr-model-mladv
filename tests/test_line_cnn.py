@@ -6,7 +6,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from lr_model.data.preprocess import line_canvas  # noqa: E402
-from lr_model.models.line_cnn import LineCNN, LineCNNv2, LineCRNN  # noqa: E402
+from lr_model.models.line_cnn import LineCNN, LineCNNv2, LineCRNN, LineResCRNN  # noqa: E402
 
 
 def test_line_cnn_gives_one_vector_per_line_of_any_width():
@@ -101,3 +101,26 @@ def test_distort_resolution_aware_and_ink_fade():
     assert out_fade.shape == img.shape and out_fade.dtype == np.uint8
     out_all = distort_line(img, rng, allow_upside_down=False)
     assert out_all.shape[0] == img.shape[0] and out_all.dtype == np.uint8
+
+
+def test_line_rescrnn_shape_invariance_budget_and_ctc():
+    from lr_model.train.train_metric import build_ctc_vocab, ctc_aux_loss
+
+    net = LineResCRNN().eval()
+    n_params = sum(p.numel() for p in net.parameters())
+    assert n_params < 4_000_000, f"LineResCRNN too large: {n_params}"
+    x = torch.rand(2, 3, 48, 256)
+    y1, seq = net.forward_seq(x)
+    assert y1.shape == (2, net.num_features)
+    assert seq.shape == (2, 256, 64)
+    y2 = net(x * 1.8 + 0.5)
+    assert torch.allclose(y1, y2, atol=1e-3, rtol=1e-3)
+    net.train()
+    _, seq_t = net.forward_seq(x)
+    vocab = build_ctc_vocab([{"text": "of the revolution"}], max_chars=50)
+    head = torch.nn.Sequential(
+        torch.nn.Linear(256, 256), torch.nn.GELU(), torch.nn.Linear(256, len(vocab) + 1)
+    )
+    loss = ctc_aux_loss(seq_t, ["of the revolution", ""], head, vocab)
+    assert loss.isfinite() and loss.item() > 0
+    loss.backward()

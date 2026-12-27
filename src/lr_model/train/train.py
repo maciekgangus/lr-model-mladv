@@ -177,9 +177,17 @@ def build_datasets(cfg: TrainConfig, splits=("train", "val"), langs: list[str] |
         rows = drop_sources(
             load_split(splits_dir / f"{name}.jsonl"), set(cfg.data.get("exclude_sources", []))
         )
-        # synthetic data: "none" (real only), "mix" (real + synth_v2), "only" (synth_v2)
+        # synthetic data: "none" (real only), "mix" (real + synth_v2), "only" (synth_v2),
+        # or pre-rendered on disk via ``data.synth_disk`` (fast JPEG loading, 0 CPU render cost)
+        synth_disk = cfg.data.get("synth_disk")
         mode = cfg.data.get("synth", "none")
-        if name == "train" and mode in ("mix", "only"):
+        if name == "train" and synth_disk:
+            allowed = set(langs)
+            disk_rows = [
+                r for r in load_split(resolve_dir(synth_disk)) if r.get("language") in allowed
+            ]
+            rows = disk_rows if mode == "only" else rows + disk_rows
+        elif name == "train" and mode in ("mix", "only"):
             fresh = synth_rows(
                 langs,
                 cfg.data.get("synth_per_lang", 50000),
