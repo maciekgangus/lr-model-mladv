@@ -370,7 +370,10 @@ def main(argv: list[str] | None = None) -> int:
                 sc = cross_source_supcon(z, y, src, temp)
                 loss = ce + w_sup * sc
                 if teacher is not None:
-                    with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16, enabled=use_amp):
+                    with (
+                        torch.no_grad(),
+                        torch.autocast("cuda", dtype=torch.bfloat16, enabled=use_amp),
+                    ):
                         t_inp = (x.float() - teacher.mean) / teacher.std
                         z_t = teacher.net.embed(t_inp).float()
                         logits_t = teacher.net.scale * teacher.net.cosine(z_t)
