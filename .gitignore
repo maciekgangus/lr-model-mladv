@@ -37,6 +37,7 @@ runs/
 
 # Notebooky
 .ipynb_checkpoints/
+notebooks/*.zip
 
 # Logi
 logs/
