@@ -344,3 +344,102 @@ class LineResCRNN(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.forward_seq(x)[0]
+
+
+class DSResBlock2d(nn.Module):
+    """Depthwise-separable 2-D residual block (GroupNorm + GELU) for compact OCR stems."""
+
+    def __init__(self, cin: int, cout: int, stride=1, gn_groups: int = 16):
+        super().__init__()
+        g2 = min(gn_groups, cout)
+        self.dw1 = nn.Conv2d(cin, cin, 3, stride=stride, padding=1, groups=cin, bias=False)
+        self.pw1 = nn.Conv2d(cin, cout, 1, bias=False)
+        self.norm1 = nn.GroupNorm(g2, cout)
+        self.dw2 = nn.Conv2d(cout, cout, 3, stride=1, padding=1, groups=cout, bias=False)
+        self.pw2 = nn.Conv2d(cout, cout, 1, bias=False)
+        self.norm2 = nn.GroupNorm(g2, cout)
+        self.skip = (
+            nn.Sequential(
+                nn.Conv2d(cin, cout, 1, stride=stride, bias=False),
+                nn.GroupNorm(g2, cout),
+            )
+            if (stride != 1 or cin != cout)
+            else nn.Identity()
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        h = F.gelu(self.norm1(self.pw1(self.dw1(x))))
+        h = self.norm2(self.pw2(self.dw2(h)))
+        return F.gelu(h + self.skip(x))
+
+
+class LineResCRNNSmall(nn.Module):
+    """Compact distilled CRNN (~0.75M backbone / ~1.0M total, ~4.1 MB FP32).
+
+    Keeps every key ingredient of :class:`LineResCRNN` v2 (robust L1 ink
+    features, 6-block 2D residual OCR stem at stride 4, 2-layer BiGRU, and
+    4-head Attentive Statistics Pooling) while replacing dense 3x3 convs with
+    depthwise-separable residual blocks and narrowing width ``320 -> 192``.
+    """
+
+    def __init__(
+        self,
+        width: int = 192,
+        height: int = 48,
+        rnn_hidden: int = 96,
+        rnn_layers: int = 2,
+        rnn_dropout: float = 0.1,
+        num_heads: int = 4,
+    ):
+        super().__init__()
+        if height % 16:
+            raise ValueError(f"height must be a multiple of 16, got {height}")
+        if rnn_hidden * 2 != width:
+            raise ValueError(f"2 * rnn_hidden must equal width ({width}), got {rnn_hidden}")
+        if width % num_heads:
+            raise ValueError(f"width ({width}) must be divisible by num_heads ({num_heads})")
+        self.num_features = width * 2
+        self.num_heads = num_heads
+        self.stem = nn.Sequential(
+            _conv_gn(2, 32, stride=2, gn_groups=8),  # H/2 x W/2 (24 x 384)
+            DSResBlock2d(32, 48, stride=1, gn_groups=16),
+            DSResBlock2d(48, 64, stride=2, gn_groups=16),  # H/4 x W/4 (12 x 192)
+            DSResBlock2d(64, 96, stride=1, gn_groups=16),
+            DSResBlock2d(96, 128, stride=(2, 1), gn_groups=16),  # H/8 x W/4 (6 x 192)
+            DSResBlock2d(128, 160, stride=1, gn_groups=16),
+            DSResBlock2d(160, width, stride=(2, 1), gn_groups=16),  # H/16 x W/4 (3 x 192)
+            nn.Conv2d(width, width, (height // 16, 1), groups=width, bias=False),
+            nn.Conv2d(width, width, 1, bias=False),
+            nn.GroupNorm(16, width),
+            nn.GELU(),
+        )
+        self.rnn = nn.GRU(
+            width,
+            rnn_hidden,
+            num_layers=rnn_layers,
+            bidirectional=True,
+            batch_first=True,
+            dropout=rnn_dropout if rnn_layers > 1 else 0.0,
+        )
+        self.rnn_norm = nn.LayerNorm(width)
+        self.attn = nn.Sequential(
+            nn.Conv1d(width, width // 4, 1),
+            nn.GELU(),
+            nn.Conv1d(width // 4, num_heads, 1),
+        )
+
+    def forward_seq(self, x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        z = self.stem(LineResCRNN._ink_features_robust(x)).mean(2)  # (B, C, W/4)
+        seq = z.transpose(1, 2)  # (B, T, C)
+        rnn_out, _ = self.rnn(seq)
+        z = self.rnn_norm(seq + rnn_out).transpose(1, 2)  # (B, C, T)
+        b, c, t = z.shape
+        h = self.num_heads
+        zh = z.view(b, h, c // h, t)
+        w = torch.softmax(self.attn(z), dim=2).unsqueeze(2)
+        mean = (zh * w).sum(dim=3)
+        var = ((zh - mean.unsqueeze(3)).pow(2) * w).sum(dim=3).clamp(min=1e-5)
+        return torch.cat([mean.reshape(b, c), var.sqrt().reshape(b, c)], dim=1), z
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return self.forward_seq(x)[0]

@@ -289,9 +289,24 @@ def main(argv: list[str] | None = None) -> int:
     if ema_model is not None:
         for q in ema_model.parameters():
             q.requires_grad_(False)
+    # optional frozen teacher for Knowledge Distillation (embedding + logit KL)
+    teacher = None
+    w_kd_emb = float(t.get("kd_emb_weight", 0.0))
+    w_kd_logit = float(t.get("kd_logit_weight", 0.0))
+    kd_temp = float(t.get("kd_temp", 2.0))
+    teacher_ckpt = t.get("teacher_ckpt")
+    if teacher_ckpt and (w_kd_emb > 0 or w_kd_logit > 0):
+        t_payload = torch.load(teacher_ckpt, map_location="cpu", weights_only=False)
+        t_cfg = t_payload["config"]["model"]
+        teacher = build_model({**t_cfg, "num_classes": len(langs), "pretrained": False}).to(device)
+        teacher.load_state_dict(t_payload["model"])
+        teacher.eval()
+        for q in teacher.parameters():
+            q.requires_grad_(False)
     print(
         f"source adversary weight={w_adv}, multi-source languages={int(multi.sum())}, "
-        f"ctc_weight={w_ctc} (vocab={len(ctc_vocab)}), ema_decay={ema_decay}",
+        f"ctc_weight={w_ctc} (vocab={len(ctc_vocab)}), ema_decay={ema_decay}, "
+        f"kd_emb={w_kd_emb}, kd_logit={w_kd_logit} (T={kd_temp})",
         flush=True,
     )
     head_params = list(model.net.proj.parameters()) + [model.net.prototypes]
@@ -354,6 +369,22 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 sc = cross_source_supcon(z, y, src, temp)
                 loss = ce + w_sup * sc
+                if teacher is not None:
+                    with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16, enabled=use_amp):
+                        t_inp = (x.float() - teacher.mean) / teacher.std
+                        z_t = teacher.net.embed(t_inp).float()
+                        logits_t = teacher.net.scale * teacher.net.cosine(z_t)
+                    if w_kd_emb > 0:
+                        kd_emb = (1.0 - (z * z_t).sum(dim=1)).mean()
+                        loss = loss + w_kd_emb * kd_emb
+                    if w_kd_logit > 0:
+                        logits_s = scale * model.net.cosine(z)
+                        kd_logit = F.kl_div(
+                            F.log_softmax(logits_s / kd_temp, dim=1),
+                            F.softmax(logits_t / kd_temp, dim=1),
+                            reduction="batchmean",
+                        ) * (kd_temp ** 2)
+                        loss = loss + w_kd_logit * kd_logit
                 if ctc_head is not None and ctc_texts is not None:
                     ctc = ctc_aux_loss(seq_feat, list(ctc_texts), ctc_head, ctc_vocab)
                     loss = loss + w_ctc * ctc

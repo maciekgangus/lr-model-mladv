@@ -23,6 +23,7 @@ DEFAULT_RUNS = [
     "v10B_line_crnn_synth35_aug",
     "v11_line_rescrnn",
     "v12_line_rescrnn_v2",
+    "v13_line_rescrnn_small_kd",
 ]
 
 

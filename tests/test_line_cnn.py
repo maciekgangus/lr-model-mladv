@@ -136,3 +136,17 @@ def test_line_rescrnn_v2_multihead_shape_invariance_and_budget():
     assert seq.shape == (2, 320, 64)
     y2 = net(x * 1.8 + 0.5)
     assert torch.allclose(y1, y2, atol=1e-3, rtol=1e-3)
+
+
+def test_line_rescrnn_small_compact_budget_and_invariance():
+    from lr_model.models.line_cnn import LineResCRNNSmall
+
+    net = LineResCRNNSmall().eval()
+    n_params = sum(p.numel() for p in net.parameters())
+    assert n_params < 1_000_000, f"LineResCRNNSmall backbone too large: {n_params}"
+    x = torch.rand(2, 3, 48, 256)
+    y1, seq = net.forward_seq(x)
+    assert y1.shape == (2, 384)
+    assert seq.shape == (2, 192, 64)
+    y2 = net(x * 1.8 + 0.5)
+    assert torch.allclose(y1, y2, atol=1e-3, rtol=1e-3)

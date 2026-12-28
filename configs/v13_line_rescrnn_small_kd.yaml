@@ -1,0 +1,59 @@
+# v13: Knowledge Distillation from v12_line_rescrnn_v2 (4.55M / 18.2 MB) into compact
+# LineResCRNNSmall (~0.85M backbone / ~1.1M total / ~4.5 MB FP32 — 4x smaller!)
+# using embedding cosine distillation + logit KL distillation + auxiliary CTC (1.0).
+seed: 42
+run_name: v13_line_rescrnn_small_kd
+
+data:
+  root: data/lines_v2
+  splits_dir: data/lines_v2/splits_v6
+  exclude_languages: [nl, uk, th]
+  exclude_sources: [synth]
+  languages: [ar, cs, da, de, el, en, es, et, fi, fr, he, hi, it, ja, ko, pl, pt, ru, sv, vi, zh, nl, uk, th]
+  synth: none
+  synth_disk: data/lines_v2/synth_v3/rows.jsonl
+  image_size: 384
+  line_size: [48, 768]
+  use_cache: false
+
+model:
+  name: metric
+  backbone: line_rescrnn_small
+  pretrained: false
+  emb_dim: 128
+  scale: 30.0
+
+train:
+  epochs: 65
+  steps_per_epoch: 800
+  p_langs: 21
+  k_per_lang: 8
+  synth_share: 0.50
+  lr: 8.0e-4
+  weight_decay: 5.0e-2
+  warmup_epochs: 1
+  margin: 0.0
+  margin_warmup_epochs: 0
+  label_smoothing: 0.05
+  supcon_weight: 0.5
+  adv_weight: 0.40
+  ctc_weight: 1.00
+  ctc_vocab_size: 400
+  teacher_ckpt: experiments/v12_line_rescrnn_v2/checkpoints/best.pt
+  kd_emb_weight: 2.0
+  kd_logit_weight: 1.0
+  kd_temp: 2.0
+  ema_decay: 0.999
+  grad_clip: 2.0
+  temperature: 0.1
+  augment: true
+  distort_p: 0.80
+  bg_swap_p: 0.50
+  era_swap_p: 0.60
+  mix_p: 0.15
+  cross_source_mix: true
+  num_workers: 16
+  batch_size: 128
+  amp: true
+
+wandb: false
