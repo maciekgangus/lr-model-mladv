@@ -18,11 +18,11 @@ data/interim/
 data/external/
 
 # Experimenty i checkpointy
-experiments/
-checkpoints/
-wandb/
-mlruns/
-runs/
+/experiments/
+/checkpoints/
+/wandb/
+/mlruns/
+/runs/
 *.pt
 *.pth
 *.ckpt
