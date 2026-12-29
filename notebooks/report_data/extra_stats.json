@@ -10,7 +10,11 @@
       "gpu_ms_bs1": 0.28,
       "gpu_ms_per_img_bs64": 0.12,
       "cpu_ms_bs1": 3.5,
-      "cpu_ms_per_img_bs16": 4.45
+      "cpu_ms_per_img_bs16": 4.45,
+      "mac_mps_ms_bs1": 0.8,
+      "mac_mps_ms_per_img_bs32": 0.42,
+      "mac_cpu_ms_bs1": 18.75,
+      "mac_cpu_ms_per_img_bs16": 17.59
     },
     {
       "gen": "v2-v7A",
@@ -22,7 +26,11 @@
       "gpu_ms_bs1": 0.57,
       "gpu_ms_per_img_bs64": 0.091,
       "cpu_ms_bs1": 3.5,
-      "cpu_ms_per_img_bs16": 2.11
+      "cpu_ms_per_img_bs16": 2.11,
+      "mac_mps_ms_bs1": 1.26,
+      "mac_mps_ms_per_img_bs32": 0.29,
+      "mac_cpu_ms_bs1": 45.28,
+      "mac_cpu_ms_per_img_bs16": 78.3
     },
     {
       "gen": "v7B-v10A",
@@ -34,7 +42,11 @@
       "gpu_ms_bs1": 1.43,
       "gpu_ms_per_img_bs64": 0.217,
       "cpu_ms_bs1": 7.47,
-      "cpu_ms_per_img_bs16": 5.48
+      "cpu_ms_per_img_bs16": 5.48,
+      "mac_mps_ms_bs1": 3.82,
+      "mac_mps_ms_per_img_bs32": 1.69,
+      "mac_cpu_ms_bs1": 119.84,
+      "mac_cpu_ms_per_img_bs16": 125.19
     },
     {
       "gen": "v10B",
@@ -46,7 +58,11 @@
       "gpu_ms_bs1": 1.28,
       "gpu_ms_per_img_bs64": 0.129,
       "cpu_ms_bs1": 18.08,
-      "cpu_ms_per_img_bs16": 4.85
+      "cpu_ms_per_img_bs16": 4.85,
+      "mac_mps_ms_bs1": 40.17,
+      "mac_mps_ms_per_img_bs32": 2.23,
+      "mac_cpu_ms_bs1": 52.65,
+      "mac_cpu_ms_per_img_bs16": 58.89
     },
     {
       "gen": "v11",
@@ -58,7 +74,11 @@
       "gpu_ms_bs1": 1.78,
       "gpu_ms_per_img_bs64": 0.42,
       "cpu_ms_bs1": 27.25,
-      "cpu_ms_per_img_bs16": 15.42
+      "cpu_ms_per_img_bs16": 15.42,
+      "mac_mps_ms_bs1": 55.48,
+      "mac_mps_ms_per_img_bs32": 6.74,
+      "mac_cpu_ms_bs1": 45.17,
+      "mac_cpu_ms_per_img_bs16": 129.56
     },
     {
       "gen": "v12",
@@ -70,7 +90,11 @@
       "gpu_ms_bs1": 3.68,
       "gpu_ms_per_img_bs64": 0.477,
       "cpu_ms_bs1": 29.28,
-      "cpu_ms_per_img_bs16": 16.17
+      "cpu_ms_per_img_bs16": 16.17,
+      "mac_mps_ms_bs1": 56.16,
+      "mac_mps_ms_per_img_bs32": 6.64,
+      "mac_cpu_ms_bs1": 59.6,
+      "mac_cpu_ms_per_img_bs16": 135.49
     },
     {
       "gen": "v13",
@@ -82,7 +106,11 @@
       "gpu_ms_bs1": 1.38,
       "gpu_ms_per_img_bs64": 0.261,
       "cpu_ms_bs1": 19.19,
-      "cpu_ms_per_img_bs16": 7.99
+      "cpu_ms_per_img_bs16": 7.99,
+      "mac_mps_ms_bs1": 58.57,
+      "mac_mps_ms_per_img_bs32": 7.14,
+      "mac_cpu_ms_bs1": 52.23,
+      "mac_cpu_ms_per_img_bs16": 86.41
     }
   ],
   "op_breakdown": {
@@ -1259,6 +1287,7 @@
   },
   "bench_hw": {
     "gpu_name": "NVIDIA RTX A6000",
-    "cpu_threads": 4
+    "cpu_threads": 4,
+    "mac_chip": "Apple M4 Pro"
   }
 }
