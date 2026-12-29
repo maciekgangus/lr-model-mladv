@@ -1,0 +1,55 @@
+# v11: LineResCRNN (deep 2D Residual OCR stem + 2-layer BiGRU + robust L1 ink features)
+# + cleaned splits_v6 (pt_hist_lines ALTO XML, cleaned aida_fi & et_lines)
+# + 50% pre-rendered synth_v3 from disk (fonts_v3: 337 fonts, 30-142 per script)
+# + strong 2-layer auxiliary CTC head (ctc_weight=0.80, mix_p=0.20) for true character reading.
+seed: 42
+run_name: v11_line_rescrnn
+
+data:
+  root: data/lines_v2
+  splits_dir: data/lines_v2/splits_v6
+  exclude_languages: [nl, uk, th]
+  exclude_sources: [synth]
+  languages: [ar, cs, da, de, el, en, es, et, fi, fr, he, hi, it, ja, ko, pl, pt, ru, sv, vi, zh, nl, uk, th]
+  synth: none
+  synth_disk: data/lines_v2/synth_v3/rows.jsonl
+  image_size: 384
+  line_size: [48, 768]
+  use_cache: false
+
+model:
+  name: metric
+  backbone: line_rescrnn
+  pretrained: false
+  emb_dim: 128
+  scale: 30.0
+
+train:
+  epochs: 55
+  steps_per_epoch: 800
+  p_langs: 21
+  k_per_lang: 8
+  synth_share: 0.50
+  lr: 6.0e-4
+  weight_decay: 5.0e-2
+  warmup_epochs: 1
+  margin: 0.0
+  margin_warmup_epochs: 0
+  supcon_weight: 0.5
+  adv_weight: 0.30
+  ctc_weight: 0.80
+  ctc_vocab_size: 300
+  ema_decay: 0.999
+  grad_clip: 2.0
+  temperature: 0.1
+  augment: true
+  distort_p: 0.80
+  bg_swap_p: 0.50
+  era_swap_p: 0.60
+  mix_p: 0.20
+  cross_source_mix: true
+  num_workers: 16
+  batch_size: 128
+  amp: true
+
+wandb: false

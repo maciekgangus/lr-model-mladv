@@ -1,0 +1,51 @@
+# v8B: LineCNNv2 + word chaining + scanner contrast/gamma aug + DANN + 20% synth_v2
+# (with k_per_lang=8, synth_share=0.20 -> round(1.6)=2 synthetic + 6 real per language/batch)
+seed: 42
+run_name: v8B_line_cnn_v2_synth20
+
+data:
+  root: data/lines_v2
+  splits_dir: data/lines_v2/splits_v4
+  exclude_languages: [nl, uk, th]
+  exclude_sources: [synth]
+  languages: [ar, cs, da, de, el, en, es, et, fi, fr, he, hi, it, ja, ko, pl, pt, ru, sv, vi, zh, nl, uk, th]
+  synth: mix
+  synth_per_lang: 50000
+  synth_corpus: [data/corpora/sentences.jsonl, data/corpora/sentences_wiki.jsonl, data/corpora/sentences_leipzig.jsonl]
+  font_dirs: [data/fonts_v2, data/fonts, assets/fonts]
+  image_size: 384
+  line_size: [48, 768]
+  use_cache: false
+
+model:
+  name: metric
+  backbone: line_cnn_v2
+  pretrained: false
+  emb_dim: 128
+  scale: 30.0
+
+train:
+  epochs: 40
+  steps_per_epoch: 800
+  p_langs: 21
+  k_per_lang: 8
+  synth_share: 0.20
+  lr: 5.0e-4
+  weight_decay: 5.0e-2
+  warmup_epochs: 1
+  margin: 0.0
+  margin_warmup_epochs: 0
+  supcon_weight: 0.5
+  adv_weight: 0.25
+  grad_clip: 2.0
+  temperature: 0.1
+  augment: true
+  distort_p: 0.7
+  bg_swap_p: 0.5
+  era_swap_p: 0.5
+  mix_p: 0.5
+  num_workers: 16
+  batch_size: 128
+  amp: true
+
+wandb: false

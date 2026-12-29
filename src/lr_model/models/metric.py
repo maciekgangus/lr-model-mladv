@@ -51,6 +51,31 @@ def build_backbone(name: str, pretrained: bool) -> tuple[nn.Module, int]:
 
         net = LineCNN()
         return net, net.num_features
+    if name == "line_cnn_v2":  # colour-invariant SE-dilated line reader + attentive stats pooling
+        from lr_model.models.line_cnn import LineCNNv2
+
+        net = LineCNNv2()
+        return net, net.num_features
+    if name == "line_crnn":  # colour-invariant CNN + 2-layer BiGRU + attentive stats pooling
+        from lr_model.models.line_cnn import LineCRNN
+
+        net = LineCRNN()
+        return net, net.num_features
+    if name == "line_rescrnn":  # deep 2D ResNet stem + 2-layer BiGRU + robust L1 ink features
+        from lr_model.models.line_cnn import LineResCRNN
+
+        net = LineResCRNN()
+        return net, net.num_features
+    if name == "line_rescrnn_v2":  # wider LineResCRNN (width=320) + 4-head attentive stats pooling
+        from lr_model.models.line_cnn import LineResCRNN
+
+        net = LineResCRNN(width=320, rnn_hidden=160, num_heads=4)
+        return net, net.num_features
+    if name == "line_rescrnn_small":  # compact depthwise-separable CRNN (~0.85M backbone) for KD
+        from lr_model.models.line_cnn import LineResCRNNSmall
+
+        net = LineResCRNNSmall()
+        return net, net.num_features
     if name == "simple_cnn":  # model A's conv stack, from scratch (no pretraining exists)
         from lr_model.models.baseline_cnn import BaselineCNN
 
@@ -92,9 +117,18 @@ class MetricNet(nn.Module):
 
 
 def arcface_logits(cos, y, margin: float = 0.2, scale: float = 30.0):
-    """Additive angular margin on the target class: s * cos(theta_y + m)."""
+    """Additive angular margin on the target class: s * cos(theta_y + m).
+
+    Past theta = pi - m, cos(theta + m) rises again, so a margin would reward an
+    embedding that points away from every prototype and the whole batch can
+    collapse there; beyond that point the target is cos(theta) - m sin(m), which
+    keeps falling (the usual ArcFace guard)."""
+    import math
+
     theta = torch.acos(cos.clamp(-1 + 1e-6, 1 - 1e-6))
-    target = torch.cos(theta + margin)
+    target = torch.where(
+        theta + margin < math.pi, torch.cos(theta + margin), cos - margin * math.sin(margin)
+    )
     onehot = F.one_hot(y, cos.shape[1]).bool()
     return scale * torch.where(onehot, target, cos)
 

@@ -244,12 +244,10 @@ class FontPool:
         if not cands:
             cands = list(self.fonts)
 
-        # Prefer fonts whose *primary* script matches and that look handwriting-ish,
-        # so e.g. latin text does not get rendered with a CJK/Hebrew font.
-        def _rank(f: FontInfo) -> tuple[int, int]:
-            primary = 0 if f.scripts and f.scripts[0] == script else 1
-            hw = 0 if any(k in f.path.name.lower() for k, _ in _FILENAME_SCRIPT_HINTS) else 1
-            return primary, hw
+        # Prefer fonts whose *primary* script matches, so e.g. latin text does not
+        # get rendered with a CJK/Hebrew font; random among all of those.
+        def _rank(f: FontInfo) -> int:
+            return 0 if f.scripts and f.scripts[0] == script else 1
 
         cands = sorted(cands, key=_rank)
         best = _rank(cands[0])

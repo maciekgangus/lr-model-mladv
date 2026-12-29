@@ -47,7 +47,6 @@ PAGE_SOURCES = {
     "da_modern_pages",
     "hwr200_ru",
     "uk_hw_pages",
-    "ru_hw_pages",
     "khatt_paragraphs",
     "pl_pages",
     "ja_office_memo",
@@ -55,8 +54,17 @@ PAGE_SOURCES = {
     "pt_hist_pages",
     "rukopys_uk",  # its quads are far looser than a line
     "vi_hw_ocr",  # paragraphs
+    "icdar13_el",  # paragraphs of 4-5 lines
+    "firemaker_nl",  # forms, header cut off
+    "tb_it",  # Transcribathon pages
 }
-WORD_SOURCES = {"matan_he_words", "iiit_hw_words_hi", "indic_hw_wild_hi"}
+WORD_SOURCES = {
+    "matan_he_words",
+    "iiit_hw_words_hi",
+    "indic_hw_wild_hi",
+    "pl_forensic",
+    "starwiz_ko",
+}
 DROP_SOURCES = {
     "kmnist_ja": "single 28 px classical (kuzushiji) characters",
     "he_chars": "single characters",
@@ -68,9 +76,26 @@ DROP_SOURCES = {
     "hi_lines": "printed text",
     "ko_notes": "partly printed forms, 9 images",
     "pl_pages": "Russian-language records (Cyrillic) labelled pl",
+    "ru_hw_pages": "duplicate of hwr200_ru (same photos)",
+    "th_hw_textdisjoint": "subset of thai_lines",
+    "pt_hist_pages": "untranscribed auto-segmented crops replaced by pt_hist_lines (ALTO XML)",
 }
 # downloaded but never merged into the manifest
-EXTRA_ROW_FILES = ("ru_hw_pages", "th_hw_textdisjoint", "pl_pages", "hi_lines")
+EXTRA_ROW_FILES = (
+    "ru_hw_pages",
+    "pl_pages",
+    "hi_lines",
+    "aida_fi",  # scripts/add_line_sets.py
+    "haczech_cs",
+    "lam_it",
+    "pl_forensic",
+    "cenatav_es",
+    "starwiz_ko",
+    "icdar13_el",
+    "tohoku_ja",
+    "firemaker_nl",
+    "tb_it",
+)
 
 
 # ---------------------------------------------------------------- cleaning
@@ -86,8 +111,9 @@ def fill_mask(img: np.ndarray, max_share: float = 0.6) -> np.ndarray:
     """Bool mask of the constant fill around a polygon-masked crop.
 
     Fill = near-black or near-white pixels (all channels, JPEG-tolerant) connected to
-    the image border. A share above ``max_share`` is the paper itself (clean
-    white scans), so nothing is returned as fill then.
+    the image border. Each polarity is checked against ``max_share`` separately so
+    a white scan with black polygon corners drops the white paper (> max_share)
+    while still masking out the black polygon corners.
     """
     lo = (img <= 20).all(2) if img.ndim == 3 else img <= 20
     hi = (img >= 232).all(2) if img.ndim == 3 else img >= 232
@@ -97,8 +123,10 @@ def fill_mask(img: np.ndarray, max_share: float = 0.6) -> np.ndarray:
         border = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
         border = border[border > 0]
         if len(border):
-            out |= np.isin(lab, border)
-    if out.mean() > max_share:
+            comp = np.isin(lab, border)
+            if comp.mean() <= max_share:
+                out |= comp
+    if not out.any() or out.mean() > max_share:
         return np.zeros_like(out)
     return cv2.dilate(out.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool)
 
@@ -281,7 +309,7 @@ def build_source(src: str, rows: list[dict], pool, out_dir: Path) -> dict:
             out_rows.append(
                 {
                     "id": lid,
-                    "parent_id": row["id"],
+                    "parent_id": row.get("parent_id", row["id"]),  # page of a line source
                     "source": src,
                     "language": row["language"],
                     "split": row["split"],
@@ -317,6 +345,9 @@ def main(argv: list[str] | None = None) -> int:
         "--max-pages", type=int, default=1000, help="pages per page source (~25 lines each)"
     )
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument(
+        "--cpu-workers", type=int, default=None, help="line cleaning (default: half the CPUs)"
+    )
     ap.add_argument("--threads", type=int, default=4, help="CPU threads per detector worker")
     ap.add_argument("--det-model", default="PP-OCRv5_server_det")
     args = ap.parse_args(argv)
@@ -328,7 +359,7 @@ def main(argv: list[str] | None = None) -> int:
         Pool(
             args.workers, initializer=_init_det, initargs=(args.det_model, args.threads)
         ) as det_pool,
-        Pool(max(args.workers, os.cpu_count() // 2)) as cpu_pool,
+        Pool(args.cpu_workers or max(args.workers, os.cpu_count() // 2)) as cpu_pool,
     ):
         for src in todo:
             if kind_of(src) == "drop":

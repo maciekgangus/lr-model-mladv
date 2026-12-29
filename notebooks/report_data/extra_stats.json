@@ -1,0 +1,1328 @@
+{
+  "arch_stats": [
+    {
+      "gen": "v1",
+      "name": "BaselineCNN",
+      "input": "384x384",
+      "backbone_params": 181473,
+      "total_params": 192246,
+      "fp32_mb": 0.77,
+      "gpu_ms_bs1": 0.28,
+      "gpu_ms_per_img_bs64": 0.12,
+      "cpu_ms_bs1": 3.5,
+      "cpu_ms_per_img_bs16": 4.45,
+      "mac_mps_ms_bs1": 0.8,
+      "mac_mps_ms_per_img_bs32": 0.42,
+      "mac_cpu_ms_bs1": 18.75,
+      "mac_cpu_ms_per_img_bs16": 17.59,
+      "et_mlx_ms_bs1": 1.1,
+      "et_pte_mb": 0.79,
+      "et_delegates": 1,
+      "coreml_ms_bs1": 0.4,
+      "coreml_fp16_mb": 0.4
+    },
+    {
+      "gen": "v2-v7A",
+      "name": "LineCNN",
+      "input": "48x768",
+      "backbone_params": 298209,
+      "total_params": 448993,
+      "fp32_mb": 1.8,
+      "gpu_ms_bs1": 0.57,
+      "gpu_ms_per_img_bs64": 0.091,
+      "cpu_ms_bs1": 3.5,
+      "cpu_ms_per_img_bs16": 2.11,
+      "mac_mps_ms_bs1": 1.26,
+      "mac_mps_ms_per_img_bs32": 0.29,
+      "mac_cpu_ms_bs1": 45.28,
+      "mac_cpu_ms_per_img_bs16": 78.3,
+      "et_mlx_ms_bs1": 1.2,
+      "et_pte_mb": 1.82,
+      "et_delegates": 1,
+      "coreml_ms_bs1": 0.28,
+      "coreml_fp16_mb": 0.93
+    },
+    {
+      "gen": "v7B-v10A",
+      "name": "LineCNNv2",
+      "input": "48x768",
+      "backbone_params": 1043457,
+      "total_params": 1374465,
+      "fp32_mb": 5.5,
+      "gpu_ms_bs1": 1.43,
+      "gpu_ms_per_img_bs64": 0.217,
+      "cpu_ms_bs1": 7.47,
+      "cpu_ms_per_img_bs16": 5.48,
+      "mac_mps_ms_bs1": 3.82,
+      "mac_mps_ms_per_img_bs32": 1.69,
+      "mac_cpu_ms_bs1": 119.84,
+      "mac_cpu_ms_per_img_bs16": 125.19,
+      "et_mlx_ms_bs1": 23.25,
+      "et_pte_mb": 5.53,
+      "et_delegates": 22,
+      "coreml_ms_bs1": 0.59,
+      "coreml_fp16_mb": 2.87
+    },
+    {
+      "gen": "v10B",
+      "name": "LineCRNN",
+      "input": "48x768",
+      "backbone_params": 1235201,
+      "total_params": 1566209,
+      "fp32_mb": 6.26,
+      "gpu_ms_bs1": 1.28,
+      "gpu_ms_per_img_bs64": 0.129,
+      "cpu_ms_bs1": 18.08,
+      "cpu_ms_per_img_bs16": 4.85,
+      "mac_mps_ms_bs1": 40.17,
+      "mac_mps_ms_per_img_bs32": 2.23,
+      "mac_cpu_ms_bs1": 52.65,
+      "mac_cpu_ms_per_img_bs16": 58.89,
+      "et_mlx_ms_bs1": 28.79,
+      "et_pte_mb": 6.99,
+      "et_delegates": 16,
+      "coreml_ms_bs1": 6.68,
+      "coreml_fp16_mb": 3.36
+    },
+    {
+      "gen": "v11",
+      "name": "LineResCRNN",
+      "input": "48x768",
+      "backbone_params": 3320897,
+      "total_params": 3651905,
+      "fp32_mb": 14.61,
+      "gpu_ms_bs1": 1.78,
+      "gpu_ms_per_img_bs64": 0.42,
+      "cpu_ms_bs1": 27.25,
+      "cpu_ms_per_img_bs16": 15.42,
+      "mac_mps_ms_bs1": 55.48,
+      "mac_mps_ms_per_img_bs32": 6.74,
+      "mac_cpu_ms_bs1": 45.17,
+      "mac_cpu_ms_per_img_bs16": 129.56,
+      "et_mlx_ms_bs1": 38.75,
+      "et_pte_mb": 15.34,
+      "et_delegates": 18,
+      "coreml_ms_bs1": 7.19,
+      "coreml_fp16_mb": 7.54
+    },
+    {
+      "gen": "v12",
+      "name": "LineResCRNNv2",
+      "input": "48x768",
+      "backbone_params": 4155284,
+      "total_params": 4551828,
+      "fp32_mb": 18.21,
+      "gpu_ms_bs1": 3.68,
+      "gpu_ms_per_img_bs64": 0.477,
+      "cpu_ms_bs1": 29.28,
+      "cpu_ms_per_img_bs16": 16.17,
+      "mac_mps_ms_bs1": 56.16,
+      "mac_mps_ms_per_img_bs32": 6.64,
+      "mac_cpu_ms_bs1": 59.6,
+      "mac_cpu_ms_per_img_bs16": 135.49,
+      "et_mlx_ms_bs1": 40.83,
+      "et_pte_mb": 18.94,
+      "et_delegates": 18,
+      "coreml_ms_bs1": 7.93,
+      "coreml_fp16_mb": 9.37
+    },
+    {
+      "gen": "v13",
+      "name": "LineResCRNNSmall",
+      "input": "48x768",
+      "backbone_params": 640404,
+      "total_params": 905876,
+      "fp32_mb": 3.62,
+      "gpu_ms_bs1": 1.38,
+      "gpu_ms_per_img_bs64": 0.261,
+      "cpu_ms_bs1": 19.19,
+      "cpu_ms_per_img_bs16": 7.99,
+      "mac_mps_ms_bs1": 58.57,
+      "mac_mps_ms_per_img_bs32": 7.14,
+      "mac_cpu_ms_bs1": 52.23,
+      "mac_cpu_ms_per_img_bs16": 86.41,
+      "et_mlx_ms_bs1": 36.85,
+      "et_pte_mb": 4.37,
+      "et_delegates": 18,
+      "coreml_ms_bs1": 6.13,
+      "coreml_fp16_mb": 2.05
+    }
+  ],
+  "op_breakdown": {
+    "v7A_line_cnn": {
+      "known_source": {
+        "chroma_shift": 0.5002,
+        "fax": 0.3283,
+        "motion_blur": 0.3646,
+        "odd_ink": 0.5768,
+        "photocopy": 0.2222,
+        "screen_moire": 0.5028
+      },
+      "unseen_archive": {
+        "chroma_shift": 0.2347,
+        "fax": 0.1304,
+        "motion_blur": 0.1725,
+        "odd_ink": 0.2678,
+        "photocopy": 0.128,
+        "screen_moire": 0.205
+      }
+    },
+    "v9B_line_cnn_v2_ctc_synth20": {
+      "known_source": {
+        "chroma_shift": 0.7702,
+        "fax": 0.7458,
+        "motion_blur": 0.4874,
+        "odd_ink": 0.7992,
+        "photocopy": 0.4855,
+        "screen_moire": 0.721
+      },
+      "unseen_archive": {
+        "chroma_shift": 0.3869,
+        "fax": 0.3656,
+        "motion_blur": 0.2876,
+        "odd_ink": 0.4335,
+        "photocopy": 0.2928,
+        "screen_moire": 0.3996
+      }
+    },
+    "v10B_line_crnn_synth35_aug": {
+      "known_source": {
+        "chroma_shift": 0.7842,
+        "fax": 0.7549,
+        "motion_blur": 0.5434,
+        "odd_ink": 0.8228,
+        "photocopy": 0.557,
+        "screen_moire": 0.7405
+      },
+      "unseen_archive": {
+        "chroma_shift": 0.4588,
+        "fax": 0.4091,
+        "motion_blur": 0.3265,
+        "odd_ink": 0.4682,
+        "photocopy": 0.3297,
+        "screen_moire": 0.4289
+      }
+    },
+    "v11_line_rescrnn": {
+      "known_source": {
+        "chroma_shift": 0.8291,
+        "fax": 0.8122,
+        "motion_blur": 0.5658,
+        "odd_ink": 0.8732,
+        "photocopy": 0.6671,
+        "screen_moire": 0.8124
+      },
+      "unseen_archive": {
+        "chroma_shift": 0.5159,
+        "fax": 0.4842,
+        "motion_blur": 0.3544,
+        "odd_ink": 0.553,
+        "photocopy": 0.4425,
+        "screen_moire": 0.5335
+      }
+    },
+    "v12_line_rescrnn_v2": {
+      "known_source": {
+        "chroma_shift": 0.8702,
+        "fax": 0.8513,
+        "motion_blur": 0.6433,
+        "odd_ink": 0.8847,
+        "photocopy": 0.6788,
+        "screen_moire": 0.851
+      },
+      "unseen_archive": {
+        "chroma_shift": 0.592,
+        "fax": 0.5119,
+        "motion_blur": 0.3952,
+        "odd_ink": 0.578,
+        "photocopy": 0.4685,
+        "screen_moire": 0.5523
+      }
+    },
+    "v13_line_rescrnn_small_kd": {
+      "known_source": {
+        "chroma_shift": 0.8361,
+        "fax": 0.8222,
+        "motion_blur": 0.6162,
+        "odd_ink": 0.8453,
+        "photocopy": 0.6335,
+        "screen_moire": 0.8018
+      },
+      "unseen_archive": {
+        "chroma_shift": 0.5243,
+        "fax": 0.4763,
+        "motion_blur": 0.3599,
+        "odd_ink": 0.5549,
+        "photocopy": 0.4056,
+        "screen_moire": 0.5146
+      }
+    }
+  },
+  "ua_confusion": {
+    "v7A_line_cnn": {
+      "by_true": {
+        "da": {
+          "pt": 152,
+          "it": 38,
+          "vi": 4,
+          "et": 3,
+          "en": 1,
+          "sv": 1
+        },
+        "de": {
+          "en": 64,
+          "da": 44,
+          "et": 35,
+          "fi": 16,
+          "de": 11,
+          "it": 8
+        },
+        "en": {
+          "et": 46,
+          "fr": 35,
+          "fi": 29,
+          "it": 11,
+          "en": 11,
+          "es": 7
+        },
+        "fr": {
+          "et": 59,
+          "it": 44,
+          "fr": 33,
+          "pt": 27,
+          "fi": 19,
+          "en": 12
+        },
+        "he": {
+          "pt": 34,
+          "vi": 29,
+          "fr": 24,
+          "de": 15,
+          "ar": 10,
+          "ru": 8
+        },
+        "hi": {
+          "hi": 154,
+          "he": 13,
+          "it": 13,
+          "et": 6,
+          "pl": 4,
+          "ko": 4
+        },
+        "sv": {
+          "sv": 136,
+          "et": 49,
+          "en": 6,
+          "pt": 5,
+          "da": 3,
+          "es": 1
+        },
+        "vi": {
+          "vi": 196,
+          "pl": 2,
+          "ja": 1,
+          "de": 1
+        }
+      },
+      "magnet_pt_et_fi": {
+        "pt": 220,
+        "et": 199,
+        "fi": 65
+      }
+    },
+    "v9B_line_cnn_v2_ctc_synth20": {
+      "by_true": {
+        "da": {
+          "pt": 155,
+          "da": 14,
+          "et": 10,
+          "it": 7,
+          "de": 4,
+          "sv": 4
+        },
+        "de": {
+          "da": 46,
+          "de": 45,
+          "en": 35,
+          "it": 16,
+          "et": 15,
+          "fi": 11
+        },
+        "en": {
+          "en": 42,
+          "fi": 29,
+          "et": 25,
+          "fr": 22,
+          "es": 11,
+          "it": 4
+        },
+        "fr": {
+          "fr": 96,
+          "pt": 44,
+          "et": 16,
+          "en": 10,
+          "es": 8,
+          "it": 7
+        },
+        "he": {
+          "he": 91,
+          "el": 15,
+          "es": 8,
+          "ar": 6,
+          "pt": 6,
+          "da": 5
+        },
+        "hi": {
+          "hi": 154,
+          "it": 9,
+          "he": 8,
+          "ja": 4,
+          "fi": 4,
+          "da": 4
+        },
+        "sv": {
+          "sv": 132,
+          "et": 47,
+          "pt": 8,
+          "it": 5,
+          "da": 5,
+          "en": 2
+        },
+        "vi": {
+          "vi": 196,
+          "it": 1,
+          "fi": 1,
+          "pl": 1,
+          "cs": 1
+        }
+      },
+      "magnet_pt_et_fi": {
+        "pt": 217,
+        "et": 116,
+        "fi": 53
+      }
+    },
+    "v10B_line_crnn_synth35_aug": {
+      "by_true": {
+        "da": {
+          "pt": 123,
+          "da": 41,
+          "it": 10,
+          "de": 7,
+          "vi": 6,
+          "et": 6
+        },
+        "de": {
+          "de": 91,
+          "en": 21,
+          "da": 20,
+          "fi": 18,
+          "et": 16,
+          "fr": 8
+        },
+        "en": {
+          "en": 47,
+          "fi": 31,
+          "et": 23,
+          "fr": 18,
+          "es": 9,
+          "de": 6
+        },
+        "fr": {
+          "fr": 96,
+          "pt": 34,
+          "es": 15,
+          "en": 14,
+          "et": 12,
+          "fi": 8
+        },
+        "he": {
+          "he": 91,
+          "pt": 12,
+          "vi": 12,
+          "ar": 11,
+          "fr": 10,
+          "es": 4
+        },
+        "hi": {
+          "hi": 156,
+          "it": 6,
+          "ko": 6,
+          "he": 5,
+          "fr": 5,
+          "en": 3
+        },
+        "sv": {
+          "sv": 131,
+          "et": 37,
+          "pt": 10,
+          "it": 9,
+          "de": 5,
+          "en": 4
+        },
+        "vi": {
+          "vi": 197,
+          "pt": 1,
+          "cs": 1,
+          "it": 1
+        }
+      },
+      "magnet_pt_et_fi": {
+        "pt": 184,
+        "et": 97,
+        "fi": 60
+      }
+    },
+    "v11_line_rescrnn": {
+      "by_true": {
+        "da": {
+          "da": 75,
+          "pt": 59,
+          "de": 22,
+          "it": 19,
+          "et": 8,
+          "en": 8
+        },
+        "de": {
+          "de": 104,
+          "da": 21,
+          "en": 21,
+          "et": 14,
+          "it": 11,
+          "fi": 7
+        },
+        "en": {
+          "en": 61,
+          "fi": 27,
+          "fr": 19,
+          "et": 13,
+          "es": 9,
+          "de": 5
+        },
+        "fr": {
+          "fr": 116,
+          "pt": 27,
+          "en": 16,
+          "es": 11,
+          "it": 10,
+          "da": 6
+        },
+        "he": {
+          "he": 106,
+          "pt": 18,
+          "vi": 7,
+          "da": 5,
+          "ru": 2,
+          "fr": 2
+        },
+        "hi": {
+          "hi": 158,
+          "en": 7,
+          "it": 6,
+          "he": 5,
+          "fr": 5,
+          "ja": 4
+        },
+        "sv": {
+          "sv": 143,
+          "et": 20,
+          "it": 15,
+          "da": 11,
+          "de": 8,
+          "en": 3
+        },
+        "vi": {
+          "vi": 198,
+          "et": 1,
+          "fr": 1
+        }
+      },
+      "magnet_pt_et_fi": {
+        "pt": 106,
+        "et": 62,
+        "fi": 40
+      }
+    },
+    "v12_line_rescrnn_v2": {
+      "by_true": {
+        "da": {
+          "da": 92,
+          "pt": 52,
+          "it": 13,
+          "de": 12,
+          "en": 10,
+          "et": 8
+        },
+        "de": {
+          "de": 118,
+          "da": 17,
+          "en": 17,
+          "it": 16,
+          "et": 8,
+          "vi": 5
+        },
+        "en": {
+          "en": 52,
+          "fi": 24,
+          "et": 19,
+          "fr": 18,
+          "es": 13,
+          "it": 5
+        },
+        "fr": {
+          "fr": 124,
+          "pt": 30,
+          "es": 14,
+          "en": 13,
+          "et": 7,
+          "it": 3
+        },
+        "he": {
+          "he": 142,
+          "el": 1,
+          "da": 1,
+          "de": 1,
+          "vi": 1,
+          "pt": 1
+        },
+        "hi": {
+          "hi": 156,
+          "en": 10,
+          "he": 6,
+          "it": 4,
+          "pl": 3,
+          "el": 3
+        },
+        "sv": {
+          "sv": 123,
+          "et": 38,
+          "it": 12,
+          "da": 10,
+          "en": 10,
+          "de": 6
+        },
+        "vi": {
+          "vi": 198,
+          "pt": 1,
+          "it": 1
+        }
+      },
+      "magnet_pt_et_fi": {
+        "pt": 89,
+        "et": 80,
+        "fi": 34
+      }
+    },
+    "v13_line_rescrnn_small_kd": {
+      "by_true": {
+        "da": {
+          "da": 104,
+          "pt": 23,
+          "it": 18,
+          "de": 14,
+          "et": 14,
+          "en": 9
+        },
+        "de": {
+          "de": 102,
+          "en": 20,
+          "da": 17,
+          "et": 14,
+          "it": 10,
+          "fr": 10
+        },
+        "en": {
+          "en": 47,
+          "fi": 29,
+          "et": 23,
+          "fr": 19,
+          "de": 6,
+          "es": 6
+        },
+        "fr": {
+          "fr": 101,
+          "pt": 25,
+          "es": 19,
+          "en": 17,
+          "fi": 13,
+          "et": 12
+        },
+        "he": {
+          "he": 93,
+          "pt": 29,
+          "vi": 7,
+          "da": 6,
+          "el": 6,
+          "ar": 4
+        },
+        "hi": {
+          "hi": 151,
+          "it": 7,
+          "fr": 7,
+          "en": 6,
+          "he": 5,
+          "ja": 5
+        },
+        "sv": {
+          "sv": 145,
+          "et": 26,
+          "it": 13,
+          "de": 11,
+          "da": 3,
+          "en": 2
+        },
+        "vi": {
+          "vi": 198,
+          "sv": 1,
+          "es": 1
+        }
+      },
+      "magnet_pt_et_fi": {
+        "pt": 85,
+        "et": 90,
+        "fi": 52
+      }
+    }
+  },
+  "all_seen_cm_v12": {
+    "langs": [
+      "ar",
+      "cs",
+      "da",
+      "de",
+      "el",
+      "en",
+      "es",
+      "et",
+      "fi",
+      "fr",
+      "he",
+      "hi",
+      "it",
+      "ja",
+      "ko",
+      "pl",
+      "pt",
+      "ru",
+      "sv",
+      "vi",
+      "zh"
+    ],
+    "matrix": [
+      [
+        399,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        198,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        1,
+        365,
+        13,
+        0,
+        14,
+        5,
+        9,
+        3,
+        4,
+        0,
+        0,
+        18,
+        1,
+        0,
+        0,
+        53,
+        1,
+        4,
+        4,
+        0
+      ],
+      [
+        0,
+        1,
+        17,
+        514,
+        0,
+        17,
+        2,
+        9,
+        5,
+        5,
+        1,
+        0,
+        16,
+        1,
+        0,
+        2,
+        3,
+        1,
+        1,
+        5,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        204,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        3,
+        6,
+        0,
+        443,
+        14,
+        19,
+        24,
+        19,
+        1,
+        0,
+        5,
+        0,
+        0,
+        2,
+        1,
+        1,
+        0,
+        2,
+        1
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        397,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        196,
+        1,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        185,
+        0,
+        0,
+        0,
+        2,
+        9,
+        1,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        3,
+        4,
+        1,
+        14,
+        14,
+        7,
+        2,
+        519,
+        0,
+        0,
+        3,
+        0,
+        0,
+        0,
+        30,
+        0,
+        2,
+        1,
+        0
+      ],
+      [
+        1,
+        0,
+        1,
+        2,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        540,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        2,
+        2,
+        1,
+        3,
+        10,
+        1,
+        0,
+        2,
+        3,
+        6,
+        355,
+        4,
+        4,
+        2,
+        3,
+        1,
+        0,
+        1,
+        0,
+        0
+      ],
+      [
+        1,
+        1,
+        1,
+        0,
+        0,
+        0,
+        3,
+        1,
+        1,
+        0,
+        0,
+        0,
+        302,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        207,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        409,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        2,
+        1,
+        1,
+        1,
+        0,
+        1,
+        1,
+        0,
+        1,
+        2,
+        0,
+        0,
+        190,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        2,
+        0,
+        1,
+        0,
+        0,
+        0,
+        18,
+        2,
+        0,
+        1,
+        0,
+        0,
+        16,
+        0,
+        0,
+        0,
+        360,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        398,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        10,
+        6,
+        0,
+        10,
+        0,
+        38,
+        1,
+        0,
+        0,
+        0,
+        13,
+        0,
+        0,
+        0,
+        0,
+        0,
+        322,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        595,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        200
+      ]
+    ]
+  },
+  "dataset_stats": {
+    "train_real_total": 361622,
+    "train_synth_v3_total": 168000,
+    "train_real_by_lang": {
+      "ar": 9977,
+      "cs": 15000,
+      "da": 15810,
+      "de": 15927,
+      "el": 2891,
+      "en": 15563,
+      "es": 22463,
+      "et": 15000,
+      "fi": 8070,
+      "fr": 22636,
+      "he": 14372,
+      "hi": 10166,
+      "it": 21836,
+      "ja": 11880,
+      "ko": 18435,
+      "nl": 14943,
+      "pl": 8858,
+      "pt": 30000,
+      "ru": 30000,
+      "sv": 10141,
+      "th": 10200,
+      "uk": 7515,
+      "vi": 19740,
+      "zh": 10199
+    },
+    "train_sources_per_lang": {
+      "ar": [
+        "khatt_lines",
+        "khatt_paragraphs"
+      ],
+      "cs": [
+        "haczech_cs"
+      ],
+      "da": [
+        "aarhus_da",
+        "da_modern_pages"
+      ],
+      "de": [
+        "de_kurrent_xix_lines",
+        "de_lines"
+      ],
+      "el": [
+        "el_manuscript_lines",
+        "icdar13_el"
+      ],
+      "en": [
+        "en_bentham",
+        "iam_line"
+      ],
+      "es": [
+        "cenatav_es",
+        "es_hist_pages"
+      ],
+      "et": [
+        "et_lines"
+      ],
+      "fi": [
+        "aida_fi"
+      ],
+      "fr": [
+        "fr_belfort",
+        "rimes_line"
+      ],
+      "he": [
+        "he_biblia_lines",
+        "matan_he_words"
+      ],
+      "hi": [
+        "iiit_hw_words_hi"
+      ],
+      "it": [
+        "lam_it",
+        "tb_it"
+      ],
+      "ja": [
+        "ja_office_memo",
+        "tohoku_ja"
+      ],
+      "ko": [
+        "ko_strokes",
+        "nexdata5711_ko",
+        "starwiz_ko"
+      ],
+      "nl": [
+        "firemaker_nl",
+        "nl_voc_lines"
+      ],
+      "pl": [
+        "pl_forensic"
+      ],
+      "pt": [
+        "bressay_pt",
+        "pt_hist_lines"
+      ],
+      "ru": [
+        "hwr200_ru",
+        "ru_school_notebooks"
+      ],
+      "sv": [
+        "sv_riksarkivet_police_lines"
+      ],
+      "th": [
+        "thai_lines"
+      ],
+      "uk": [
+        "rukopys_uk"
+      ],
+      "vi": [
+        "vi_hw_ocr",
+        "viet_htr_vi"
+      ],
+      "zh": [
+        "casia_hwdb2_line"
+      ]
+    },
+    "eval_v3_total": 8918,
+    "eval_v3_parts": {
+      "known_source": 6430,
+      "unseen_archive": 1488,
+      "unseen_lang": 1000
+    }
+  },
+  "bench_hw": {
+    "gpu_name": "NVIDIA RTX A6000",
+    "cpu_threads": 4,
+    "mac_chip": "Apple M4 Pro"
+  }
+}

@@ -8,6 +8,7 @@ dist/
 build/
 .uv/
 .ruff_cache/
+.mypy_cache/
 
 # Data — nigdy nie commitujemy danych (DVC / HF datasets)
 data/raw/
@@ -17,11 +18,11 @@ data/interim/
 data/external/
 
 # Experimenty i checkpointy
-experiments/
-checkpoints/
-wandb/
-mlruns/
-runs/
+/experiments/
+/checkpoints/
+/wandb/
+/mlruns/
+/runs/
 *.pt
 *.pth
 *.ckpt
@@ -36,9 +37,13 @@ runs/
 
 # Notebooky
 .ipynb_checkpoints/
+notebooks/*.zip
 
 # Logi
 logs/
 *.log
 data/corpora/
 data/fonts/
+data/fonts_v2/
+data/fonts_v3/
+data/eval_v*/
