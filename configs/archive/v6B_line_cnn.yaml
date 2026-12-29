@@ -1,0 +1,51 @@
+# v6B: real lines plus synth_v2, half of each language's samples synthetic.
+# The three v6 variants share model, schedule, languages and the frozen
+# evaluation set (scripts/build_eval_set.py); only the training data differs.
+seed: 42
+run_name: v6B_line_cnn
+
+data:
+  root: data/lines_v2
+  splits_dir: data/lines_v2/splits_v3
+  exclude_languages: [nl, uk, th]
+  exclude_sources: [synth]
+  # every language with real training lines
+  languages: [ar, cs, da, de, el, en, es, et, fi, fr, he, hi, it, ja, ko, pl, pt, ru, sv, vi, zh, nl, uk, th]
+  synth: mix
+  synth_per_lang: 50000
+  synth_corpus: [data/corpora/sentences.jsonl, data/corpora/sentences_wiki.jsonl, data/corpora/sentences_leipzig.jsonl]
+  font_dirs: [data/fonts_v2, data/fonts, assets/fonts]
+  image_size: 384
+  line_size: [48, 768]
+  use_cache: false
+
+model:
+  name: metric
+  backbone: line_cnn
+  pretrained: false
+  emb_dim: 128
+  scale: 30.0
+
+train:
+  epochs: 40
+  steps_per_epoch: 800
+  p_langs: 21
+  k_per_lang: 8
+  synth_share: 0.5
+  lr: 5.0e-4
+  weight_decay: 5.0e-2
+  warmup_epochs: 1
+  margin: 0.0  # a 0.2 margin stalls learning on synthetic lines; see docs
+  margin_warmup_epochs: 0
+  supcon_weight: 0.5
+  temperature: 0.1
+  augment: true
+  distort_p: 0.7
+  bg_swap_p: 0.5
+  era_swap_p: 0.5
+  mix_p: 0.5
+  num_workers: 16
+  batch_size: 128
+  amp: true
+
+wandb: false

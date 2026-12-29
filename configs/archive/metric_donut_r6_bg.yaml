@@ -1,0 +1,37 @@
+# Model E — metric learning on the Donut (OCR-pretrained Swin) encoder.
+# + cross-source supervised contrastive loss (lr_model.train.train_metric).
+seed: 42
+run_name: metric_donut_r6_bg
+
+data:
+  # historical single-language page sources taught "old handwriting = pt/es"
+  exclude_sources: [pt_hist_pages, es_hist_pages]
+  splits_dir: data/processed/splits
+  image_size: 384
+  use_cache: true
+
+model:
+  name: metric
+  backbone: donut
+  pretrained: true
+  emb_dim: 128
+  scale: 30.0
+
+train:
+  epochs: 8
+  steps_per_epoch: 600  # ~38k samples/epoch; Donut is ~4x slower
+  p_langs: 16          # languages per batch
+  k_per_lang: 4        # samples per language, round-robin over its sources
+  lr: 3.0e-4           # backbone; head gets 10x
+  weight_decay: 5.0e-2
+  warmup_epochs: 1
+  margin: 0.2          # ArcFace additive angular margin
+  supcon_weight: 0.5
+  temperature: 0.1
+  augment: true
+  bg_swap_p: 0.5      # ink onto backgrounds from all sources (augment.bgswap)
+  num_workers: 8
+  batch_size: 64       # eval batch
+  amp: true
+
+wandb: false
