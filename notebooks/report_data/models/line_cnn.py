@@ -108,7 +108,7 @@ class SEDilated1d(nn.Module):
 
 
 class LineCNNv2(nn.Module):
-    """Colour-invariant lightweight line reader (~1.03M backbone params at width=256).
+    """Color-invariant lightweight line reader (1.04M backbone params at width=256).
 
     Converts RGB to two scanner/paper-invariant channels per line:
       1. per-line standardised luminance ``(g - mean) / std``,
@@ -164,7 +164,7 @@ class LineCNNv2(nn.Module):
 
 
 class LineCRNN(nn.Module):
-    """Colour-invariant lightweight CRNN line reader (~1.17M backbone params).
+    """Color-invariant lightweight CRNN line reader (1.24M backbone params).
 
     Uses the same 2-channel scanner/paper-invariant input as :class:`LineCNNv2`
     with horizontal stride 4 (``T = W / 4 = 192`` for 768 px lines, ideal for
@@ -253,7 +253,7 @@ class ResBlock2d(nn.Module):
 
 
 class LineResCRNN(nn.Module):
-    """Deep 2-D Residual CRNN line reader (~2.8M backbone params, trained from scratch).
+    """6-block 2-D Residual CRNN line reader (3.32M backbone at width=256; 4.16M at width=320).
 
     Key improvements over :class:`LineCRNN`:
     1. **Robust L1 ink features**: normalises luminance and local high-pass by
@@ -374,7 +374,7 @@ class DSResBlock2d(nn.Module):
 
 
 class LineResCRNNSmall(nn.Module):
-    """Compact distilled CRNN (~0.75M backbone / ~1.0M total, ~4.1 MB FP32).
+    """Compact distilled CRNN (0.64M backbone / 0.91M total, 3.62 MB FP32).
 
     Keeps every key ingredient of :class:`LineResCRNN` v2 (robust L1 ink
     features, 6-block 2D residual OCR stem at stride 4, 2-layer BiGRU, and
